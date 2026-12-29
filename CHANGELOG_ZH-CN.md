@@ -2,6 +2,12 @@
 
 [English](CHANGELOG.md) | 简体中文
 
+## [未发布]
+
+### 新增
+
+- **图标包导入**：自定义应用图标支持导入 SnowBoard/Anemone 风格的 `.zip`（包含 `IconBundles/<Bundle ID>.png`），按主屏已安装应用自动匹配并一次性批量替换，不再需要逐个选择 PNG。
+
 ## [0.4.4] - 2026-12-29
 
 支持 iOS/iPadOS 27.0–27.2.1。

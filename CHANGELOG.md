@@ -2,6 +2,12 @@
 
 English | [简体中文](CHANGELOG_ZH-CN.md)
 
+## [Unreleased]
+
+### Added
+
+- **Icon pack import**: Custom App Icons can import a SnowBoard/Anemone-style `.zip` containing `IconBundles/<Bundle ID>.png`; entries are matched to apps on the Home Screen and applied in one batch instead of picking each PNG separately.
+
 ## [0.4.4] - 2026-12-29
 
 Supports iOS/iPadOS 27.0–27.2.1.
