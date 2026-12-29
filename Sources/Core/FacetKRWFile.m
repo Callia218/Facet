@@ -224,13 +224,16 @@ static BOOL FacetHasHardwareMTE(void) {
 
 static uint64_t FacetPointerForAccess(uint64_t raw) {
     uint64_t canonical = FacetCanonicalize(raw);
-    // Only re-apply the kalloc type tag on hardware that actually validates it
-    // and on kernels whose VA layout has room for bits 59:56 (42-bit). On
-    // classic 39-bit kernels those bits are PAC/signature bits and must be
-    // stripped before dereferencing, otherwise the socket carrier's kernel
-    // copy fails with EFAULT.
-    uint64_t tag = (FacetHasHardwareMTE() && !FacetUsesClassicVA()) ?
-        (raw & kTagMask) : 0;
+    // On classic 39-bit kernels bits 59:56 are part of the canonical sign
+    // extension (all 1s), NOT a kalloc tag. Clearing them with `& ~kTagMask`
+    // below would turn 0xffffffe0… into 0xf0ffffe0…, a non-canonical address
+    // the socket carrier's copy rejects with EFAULT. Return the clean
+    // canonical address directly, matching Terminus's SocketPreflightPointer.
+    if (FacetUsesClassicVA()) return canonical;
+    // On 42-bit layouts the kalloc type tag in bits 59:56 is only meaningful on
+    // hardware that actually validates it (FEAT_MTE); keep it there and strip
+    // it otherwise so copyin's access_ok() check passes.
+    uint64_t tag = FacetHasHardwareMTE() ? (raw & kTagMask) : 0;
     uint64_t simple = (canonical & ~kTagMask) | tag;
     if (FacetIsKernelPointer(simple)) return simple;
 

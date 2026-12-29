@@ -295,76 +295,6 @@ final class SystemFontCatalogStore: ObservableObject {
         inspectFontIfNeeded(at: item.path)
     }
 
-    /// Import a font by absolute filesystem path. Reads sandbox-accessible
-    /// paths directly; for paths outside the sandbox (other apps, system font
-    /// directories) it falls back to the Terminus/KRW file backend, so the
-    /// font must have an active KRW session when the path is privileged.
-    func importLocalFont(fromPath rawPath: String) throws {
-        let path = rawPath.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !path.isEmpty, path.hasPrefix("/") else {
-            throw Self.fontImportError(L("Enter an absolute path that starts with “/”."))
-        }
-        let fileURL = URL(fileURLWithPath: path)
-        let fm = FileManager.default
-        var isDir: ObjCBool = false
-        guard !(fm.fileExists(atPath: path, isDirectory: &isDir) && isDir.boolValue) else {
-            throw Self.fontImportError(L("That path is a folder, not a font file."))
-        }
-
-        // Prefer a direct read; fall back to the KRW backend for privileged paths.
-        var data = fm.isReadableFile(atPath: path) ? try? Data(contentsOf: fileURL) : nil
-        if data == nil {
-            data = ToolBackendRegistry.shared.readFile(at: path)
-        }
-        guard let fontData = data, !fontData.isEmpty else {
-            throw Self.fontImportError(String(
-                format: L("Could not read a font at %@. Check the path, or activate system file access for paths outside the app."),
-                path))
-        }
-        guard Self.looksLikeFont(fontData) else {
-            throw Self.fontImportError(L("That file is not a .ttf / .ttc / .otf font."))
-        }
-
-        let docs = fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        let folder = docs.appendingPathComponent("CustomFonts", isDirectory: true)
-        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
-        let destination = folder.appendingPathComponent(fileURL.lastPathComponent)
-        if fm.fileExists(atPath: destination.path) {
-            try fm.removeItem(at: destination)
-        }
-        try fontData.write(to: destination)
-
-        let name = fileURL.deletingPathExtension().lastPathComponent
-        let item = ImportedLocalFont(name: name, path: destination.path)
-        localFonts.removeAll { $0.path == item.path }
-        localFonts.insert(item, at: 0)
-        inspections.removeValue(forKey: item.path)
-        inspectingPaths.remove(item.path)
-        Self.saveLocalFonts(localFonts)
-        inspectFontIfNeeded(at: item.path)
-    }
-
-    private static func fontImportError(_ message: String) -> NSError {
-        NSError(domain: "FacetFontImport", code: 1,
-                userInfo: [NSLocalizedDescriptionKey: message])
-    }
-
-    /// Lightweight sfnt magic check: TrueType (0x00010000 / "true"), OpenType
-    /// ("OTTO"), PostScript ("typ1") and TrueType Collection ("ttcf"). Covers
-    /// .ttf / .ttc / .otf without a full parse (CGFont rejects collections).
-    private static func looksLikeFont(_ data: Data) -> Bool {
-        guard data.count >= 4 else { return false }
-        let magic = Array(data.prefix(4))
-        let signatures: [[UInt8]] = [
-            [0x00, 0x01, 0x00, 0x00], // TrueType
-            [0x4F, 0x54, 0x54, 0x4F], // OTTO
-            [0x74, 0x72, 0x75, 0x65], // true
-            [0x74, 0x74, 0x63, 0x66], // ttcf (collection)
-            [0x74, 0x79, 0x70, 0x31], // typ1
-        ]
-        return signatures.contains(magic)
-    }
-
     /// Kept for call sites from older builds; imported files are now kept in
     /// their original form and converted per target at apply time.
     func portExistingFonts() {}
@@ -576,8 +506,8 @@ struct SystemFontTool: View {
 
     @State private var target: SystemFontTarget = .regular
     @State private var showingImporter = false
-    @State private var showingPathImport = false
-    @State private var customFontPath = ""
+    @State private var showingCustomFontPicker = false
+    @AppStorage("facet.font.customReplacePath") private var customReplacePath = ""
     @State private var showingRepoSheet = false
     @State private var feedback: ToolOperationFeedback?
     @State private var isApplying = false
@@ -691,14 +621,6 @@ struct SystemFontTool: View {
                     }
                     .disabled(isBusy)
 
-                    Button {
-                        customFontPath = ""
-                        showingPathImport = true
-                    } label: {
-                        Label(L("Import Font from Path…"), systemImage: "folder.badge.plus")
-                    }
-                    .disabled(isBusy)
-
                     if !catalog.localFonts.isEmpty {
                         HStack(spacing: 8) {
                             Image(systemName: "character.cursor.ibeam").foregroundStyle(.secondary)
@@ -742,6 +664,40 @@ struct SystemFontTool: View {
                          : L("Local Fonts") + " (\(filteredLocalFonts.count)/\(catalog.localFonts.count))")
                 } footer: {
                     Text(L("Each row renders the preview text in that font. Select a target above, then tap Apply on any font. Swipe left to delete."))
+                }
+
+                Section {
+                    HStack(spacing: 8) {
+                        Image(systemName: "point.topleft.down.curvedto.point.bottomright.up")
+                            .foregroundStyle(.secondary)
+                        TextField("/System/Library/Fonts/Core/SFUIRounded.ttf",
+                                  text: $customReplacePath)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .font(.footnote.monospaced())
+                        if !customReplacePath.isEmpty {
+                            Button { customReplacePath = "" } label: {
+                                Image(systemName: "xmark.circle.fill")
+                            }
+                            .buttonStyle(.plain).foregroundStyle(.secondary)
+                        }
+                    }
+                    if let size = customTargetSize {
+                        Text(String(format: L("Target file: %@ · original %@"),
+                                    (customReplacePath as NSString).lastPathComponent,
+                                    ByteCountFormatter.string(fromByteCount: size, countStyle: .file)))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Button {
+                        showingCustomFontPicker = true
+                    } label: {
+                        Label(L("Pick a font and replace this path"), systemImage: "arrow.left.arrow.right")
+                    }
+                    .disabled(isBusy || !customPathIsValidTarget)
+                } header: {
+                    Text(L("Custom Path Replacement (Advanced)"))
+                } footer: {
+                    Text(L("Replace the font at any system path with a font you pick — the bytes are written as-is, so pick a complete font that fits. The replacement cannot exceed the original file size. Reverts after reboot."))
                 }
 
                 ForEach(catalog.repos) { repo in
@@ -848,6 +804,12 @@ struct SystemFontTool: View {
                     catch { lastError = error.localizedDescription }
                 }
                 if ok > 0 {
+                    // Auto-select the matching target so a Chinese font doesn't
+                    // land on the small English (SFUI) slot and look "too large".
+                    if let first = urls.first, let data = try? Data(contentsOf: first),
+                       let detected = Self.detectTarget(fromData: data) {
+                        target = detected
+                    }
                     feedback = ToolOperationFeedback(
                         kind: .info,
                         title: urls.count == 1
@@ -863,14 +825,13 @@ struct SystemFontTool: View {
             }
             .ignoresSafeArea()
         }
-        .alert(L("Import Font from Path"), isPresented: $showingPathImport) {
-            TextField("/var/mobile/…/Font.ttf", text: $customFontPath)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-            Button(L("Import")) { importFontFromPath() }
-            Button(L("Cancel"), role: .cancel) {}
-        } message: {
-            Text(L("Enter an absolute path to a .ttf / .ttc / .otf file. Paths outside the app require active system file access."))
+        .sheet(isPresented: $showingCustomFontPicker) {
+            FontCopyDocumentPicker(types: Self.fontTypes) { urls in
+                showingCustomFontPicker = false
+                guard let url = urls.first else { return }
+                Task { await applyRawToCustomPath(url: url) }
+            }
+            .ignoresSafeArea()
         }
         .sheet(isPresented: $showingRepoSheet) {
             FontRepoManagerSheet(catalog: catalog)
@@ -893,26 +854,103 @@ struct SystemFontTool: View {
         targetSizes = sizes
     }
 
-    private func importFontFromPath() {
-        let path = customFontPath.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !path.isEmpty else { return }
-        do {
-            try catalog.importLocalFont(fromPath: path)
-            feedback = ToolOperationFeedback(
-                kind: .info,
-                title: String(format: L("Imported font: %@"),
-                              (path as NSString).lastPathComponent))
-        } catch {
-            feedback = ToolOperationFeedback(
-                kind: .error,
-                title: L("Could not import font"),
-                detail: error.localizedDescription)
-        }
-    }
-
     nonisolated private static func targetFileSize(_ target: SystemFontTarget) -> Int64 {
         var st = stat()
         return stat(target.systemPath, &st) == 0 ? Int64(st.st_size) : 0
+    }
+
+    private static func fileSize(atPath path: String) -> Int64 {
+        var st = stat()
+        return stat(path, &st) == 0 ? Int64(st.st_size) : 0
+    }
+
+    /// Pick the target an imported font actually fits, so users don't land on
+    /// English (SFUI) with a Chinese font and see a misleading "too large".
+    /// A PingFang / CJK font belongs in the Chinese slot (the only one large
+    /// enough); SFUI / Latin-only fonts belong in Regular.
+    nonisolated private static func detectTarget(fromData data: Data) -> SystemFontTarget? {
+        let ps = (SystemFontPorter.postScriptName(data) ?? "").lowercased()
+        if ps.contains("pingfang") { return .chinese }
+        if ps.contains("sfui") || ps.contains("sfpro") || ps.contains("sf-pro") || ps.contains(".sf") {
+            return .regular
+        }
+        if let coverage = SystemFontPorter.coverage(data), coverage.cjkSampleMissing == 0 {
+            return .chinese
+        }
+        return .regular
+    }
+
+    /// A custom replacement target is valid when the user typed an absolute path
+    /// to an existing, non-empty file (an existing system font to overwrite).
+    private var customPathIsValidTarget: Bool {
+        let p = customReplacePath.trimmingCharacters(in: .whitespacesAndNewlines)
+        return p.hasPrefix("/") && Self.fileSize(atPath: p) > 0
+    }
+
+    private var customTargetSize: Int64? {
+        let p = customReplacePath.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard p.hasPrefix("/") else { return nil }
+        let size = Self.fileSize(atPath: p)
+        return size > 0 ? size : nil
+    }
+
+    /// Raw-replace the font at a user-specified system path with the picked
+    /// font. No per-target metric/name rewriting: the bytes are written as-is,
+    /// so the user must pick a complete, fitting font. Size-validated against
+    /// the original (in-place writes cannot grow the file).
+    private func applyRawToCustomPath(url: URL) async {
+        let path = customReplacePath.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard path.hasPrefix("/") else { return }
+        guard !isBusy else { return }
+        guard krwAccess.isActive else {
+            krwAccess.activate()
+            feedback = ToolOperationFeedback(
+                kind: .warning,
+                title: L("System access is still starting"),
+                detail: L("Activating system file access; try again when it is active."))
+            return
+        }
+        let original = Self.fileSize(atPath: path)
+        guard original > 0 else {
+            feedback = ToolOperationFeedback(
+                kind: .error,
+                title: L("Could not import font"),
+                detail: String(format: L("No file exists at %@."), path))
+            return
+        }
+        guard let data = try? Data(contentsOf: url), !data.isEmpty else {
+            feedback = ToolOperationFeedback(
+                kind: .error, title: L("Could not read font file"),
+                technicalDetails: url.lastPathComponent)
+            return
+        }
+        guard Int64(data.count) <= original else {
+            feedback = ToolOperationFeedback(
+                kind: .error,
+                title: L("Replacement is too large"),
+                detail: String(format: L("The chosen font (%@) is larger than the original (%@) and cannot be written in place."),
+                               ByteCountFormatter.string(fromByteCount: Int64(data.count), countStyle: .file),
+                               ByteCountFormatter.string(fromByteCount: original, countStyle: .file)))
+            return
+        }
+
+        isApplying = true
+        progressTitle = String(format: L("Applying %@…"), url.lastPathComponent)
+        defer { isApplying = false; progressTitle = ""; progressSubtitle = nil }
+
+        let result = await registry.stageOrWriteAsync(
+            data: data, targetPath: path, label: "font:custom")
+        if result.ok {
+            feedback = ToolOperationFeedback(
+                kind: .info,
+                title: String(format: L("Replaced %@"), (path as NSString).lastPathComponent),
+                detail: L("Refresh SpringBoard or reboot to see the change."))
+            needsSpringBoardRefresh = true
+        } else {
+            feedback = ToolOperationFeedback(
+                kind: .error, title: L("Could not apply font"),
+                technicalDetails: result.message)
+        }
     }
 
     private enum FontFitEvaluation {

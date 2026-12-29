@@ -92,6 +92,7 @@
 		71C7DFFE301A77153E881C25 /* read_s6_template.hwx in Resources */ = {isa = PBXBuildFile; fileRef = 43C4CEFEEBAAC607EDF1C430 /* read_s6_template.hwx */; };
 		71EA65C8442806B29650A7A4 /* zero_s6_template.hwx in Resources */ = {isa = PBXBuildFile; fileRef = D99780124CE4161EF46A2645 /* zero_s6_template.hwx */; };
 		737B150CB5DF0FDC9449F107 /* WeTypeSkinTool.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05F1EBC2A3D26EBDF9122EFB /* WeTypeSkinTool.swift */; };
+		745DACBF966A6128B081967B /* FacetPasteboardTCC.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D8692711F24FB3B08348F28 /* FacetPasteboardTCC.swift */; };
 		7574DA9FA6E14DE597BF31AF /* README.md in Resources */ = {isa = PBXBuildFile; fileRef = D70BC8D4975B271D9099498A /* README.md */; };
 		758CC88AC4F1D068D9BC8CD9 /* Archive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FD9555D78768277FCD1F55F /* Archive.swift */; };
 		7973B53A071414558499E4FE /* krw_api.m in Sources */ = {isa = PBXBuildFile; fileRef = D9AEF5109C69DE2F8FF5DBC8 /* krw_api.m */; };
@@ -135,6 +136,7 @@
 		C654A212A3C82B422E28F9C5 /* MobileGestaltTool.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9456273B08D4B084EC8C777A /* MobileGestaltTool.swift */; };
 		CA1C2CF23705B003B12BA934 /* zero_template.hwx in Resources */ = {isa = PBXBuildFile; fileRef = 08C3A3DBF15747A4F19D350E /* zero_template.hwx */; };
 		CC950A0B2397E4F66C586C81 /* LiquidGlassTool.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B32D3875D95E3ABC2200B7E /* LiquidGlassTool.swift */; };
+		CCC02A2AE1C53FA69E6CB442 /* ClipboardPermTool.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84A44009BBA5B155E6DA68F0 /* ClipboardPermTool.swift */; };
 		CD9900BEBCB18764F8C1B46C /* grabkernel.m in Sources */ = {isa = PBXBuildFile; fileRef = E6E797FB7CE9CF5C00319362 /* grabkernel.m */; };
 		CF697D79BE1E867307A392D2 /* DesktopMaterialTool.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79DE5788BDFF1A1B5C49BB3E /* DesktopMaterialTool.swift */; };
 		D0A537180D16C574AD1163A7 /* Archive+MemoryFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DD3B16DB492DCF1EB18D400 /* Archive+MemoryFile.swift */; };
@@ -239,6 +241,7 @@
 		3AA3763E7E6AA26FBDFEB4F3 /* String+ZIP.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "String+ZIP.swift"; sourceTree = "<group>"; };
 		3C74B9881EC63620A95EC320 /* Archive+Progress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Archive+Progress.swift"; sourceTree = "<group>"; };
 		3D31B8D2CA27B90E1C23CE0B /* AirDropTool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AirDropTool.swift; sourceTree = "<group>"; };
+		3D8692711F24FB3B08348F28 /* FacetPasteboardTCC.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FacetPasteboardTCC.swift; sourceTree = "<group>"; };
 		3DB3E29EF67E75F27BC80A31 /* PasscodeThemeErrorText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PasscodeThemeErrorText.swift; sourceTree = "<group>"; };
 		3F6402E0783BFCEF5EF05E18 /* CarPlayWallpaperStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CarPlayWallpaperStore.swift; sourceTree = "<group>"; };
 		407BFD288FB4D9D2547FFC4F /* krw_private.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = krw_private.m; sourceTree = "<group>"; };
@@ -298,6 +301,7 @@
 		842B2B08A4B6111E1EBF907B /* ToolBackendBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolBackendBridge.swift; sourceTree = "<group>"; };
 		84409D38BA3DD59C67A1A832 /* IconImage.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = IconImage.m; sourceTree = "<group>"; };
 		846D1BFDF43FD0E269020473 /* Archive+Writing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Archive+Writing.swift"; sourceTree = "<group>"; };
+		84A44009BBA5B155E6DA68F0 /* ClipboardPermTool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipboardPermTool.swift; sourceTree = "<group>"; };
 		85882C1A422962AF8084EAA6 /* AirBeepStopSilence.caf */ = {isa = PBXFileReference; path = AirBeepStopSilence.caf; sourceTree = "<group>"; };
 		8653524EF0457B69D76F8FD6 /* Archive+Helpers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Archive+Helpers.swift"; sourceTree = "<group>"; };
 		86BCE04E85BAB7BC63C16938 /* partial_private.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = partial_private.h; sourceTree = "<group>"; };
@@ -407,6 +411,7 @@
 				72EFA0CB6EE79B88BD0D90AC /* FacetCarIconWriter.m */,
 				0DD87376C9BD61378998135F /* FacetKRWFile.h */,
 				9F5D52BCC69A764B8510B905 /* FacetKRWFile.m */,
+				3D8692711F24FB3B08348F28 /* FacetPasteboardTCC.swift */,
 				4473755B2F6D4C882D138123 /* FacetRespring.h */,
 				BDAF6E2F68CFAA470E348CDC /* FacetRespring.m */,
 				6C9241191190FB37B22C269A /* FontPatcher.h */,
@@ -545,6 +550,7 @@
 				F1FAB3559AB916A55DA21977 /* CardFaceApp.swift */,
 				5A1E68BB70F1564801BBF9CA /* CarIconTool.swift */,
 				7A8B7D05B3337E645FB59484 /* CarPlayWallpaperTool.swift */,
+				84A44009BBA5B155E6DA68F0 /* ClipboardPermTool.swift */,
 				79DE5788BDFF1A1B5C49BB3E /* DesktopMaterialTool.swift */,
 				0EAE9425FC10390CBDDA72A4 /* FacetLog.swift */,
 				13B4C5C856BEAD20911A8338 /* HiddenSpringBoardTool.swift */,
@@ -948,6 +954,7 @@
 				79BC23848E6C08F6CDB998C8 /* CardExtras.swift in Sources */,
 				F4B253B0E1F392BE017EE6C8 /* CardFaceApp.swift in Sources */,
 				0D224F802EA00510E5B62A29 /* CardStore.swift in Sources */,
+				CCC02A2AE1C53FA69E6CB442 /* ClipboardPermTool.swift in Sources */,
 				C4D2A71AFF11B5C1C8BE6CEB /* Data+Compression.swift in Sources */,
 				691616953F51A269B9A425DB /* Data+CompressionDeprecated.swift in Sources */,
 				B035754224EF068B34300F9F /* Data+Serialization.swift in Sources */,
@@ -961,6 +968,7 @@
 				A71F5516F45BC29289C17F4A /* FacetCarIconWriter.m in Sources */,
 				43978CBFB7A44F9D9F16A7A7 /* FacetKRWFile.m in Sources */,
 				FBCE17F9C8789A9E5C362F75 /* FacetLog.swift in Sources */,
+				745DACBF966A6128B081967B /* FacetPasteboardTCC.swift in Sources */,
 				5F5230BAC7B38F5E2B503B25 /* FacetRemoteCall.m in Sources */,
 				298A7C74E4F10B0C0B0F21E2 /* FacetRemoteCallActions.m in Sources */,
 				488DAFCCE39C1A78AD6F501C /* FacetRespring.m in Sources */,
@@ -1168,7 +1176,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 6;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_BITCODE = NO;
@@ -1189,7 +1197,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
-				MARKETING_VERSION = 0.4.2;
+				MARKETING_VERSION = 0.4.4;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -1290,7 +1298,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 6;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = "";
 				ENABLE_BITCODE = NO;
@@ -1305,7 +1313,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
-				MARKETING_VERSION = 0.4.2;
+				MARKETING_VERSION = 0.4.4;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";

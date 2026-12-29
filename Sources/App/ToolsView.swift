@@ -131,6 +131,10 @@ struct ToolsView: View {
                       title: L("Modify App Icon"),
                       detail: L("Rebuild an app's Assets.car icon (diagnostics)"),
                       destination: AnyView(CarIconTool())),
+            ToolEntry(icon: "doc.on.clipboard",
+                      title: L("Clipboard Access"),
+                      detail: L("Allow all apps to read the clipboard, or revert"),
+                      destination: AnyView(ClipboardPermTool())),
         ]
     }
 

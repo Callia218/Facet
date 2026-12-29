@@ -97,6 +97,39 @@ signed alias kernelcache: it still checks the decompressed SHA-256, derives the
 layout, compares it with the signed `terminus_port` layout and runs the KASLR
 vote. This avoids depending on the device being able to reach Apple's CDN.
 
+`sources/krw/krw_ane_write.m` carries one legacy-S9 completion fix: between
+`053b9a1` and `ab98ffe`, subtype 9 + legacy plane geometry selects the native
+one-map `zero_s9_template`, whose ANE load completes successfully
+(`loaded=1`, handle nonzero, no error) instead of hitting the legacy pinned
+post-store reject. Accept that completion only when the template shape is the
+proven `numInputs=10 / numOutputs=1` (same shape as `zero_s6_template`) and
+`zeroMapCount=1`. The failure message now also prints inputs/outputs/exception
+for future diagnostics.
+
+Follow-up from the A18 Pro device panic (`AppleH16ANEInterface.populateBindIO`
+`brk #0x800` during `programLoadFromMachoFile`): a completed one-shot ANE
+primitive was left live until the delayed unload timer ran, so the next model
+program creation ran with that live malformed program state. `KRWContext` now
+acknowledges and synchronously drains the unload of completed results whenever
+the caller does not retain the result ticket (`zero64`, `write64_max`,
+`aneRead64`). H17 legacy also uses the transient-zero plan
+(`transientZeroWrite=YES`), matching the earlier H17 legacy profile capability
+set, so init skips the 1,056-field exact-scratch warmup and goes straight to
+the socket carrier. `write64_max` also accepts the H17 completed shape
+(`numInputs=7 / numOutputs=1`).
+
+Final H17 legacy carrier change: subtype 9 now uses the two-map H18 zero
+carrier (`zeroMapCount=2`, same as the validated H17 redirect path) instead
+of the one-map `zero_s9_template`. The one-map completed transient zero
+program can republish parser residue into the target after its write returns;
+for the shared `host_statistics64` cache entries this left a small invalid
+data pointer (observed `0x25c56`) that later caused a random kernel data abort
+in another process (`ipc_kobject_server -> host_statistics64 -> memmove`).
+With the two-map carrier the zero load reaches the pinned post-store reject
+synchronously, matching the hardware-validated H17 redirect plan and the
+earlier H17 legacy profile. `transientZeroWrite=YES` stays enabled so the
+exact-scratch warmup is skipped and the socket carrier is used directly.
+
 Validation boundary:
 
 - Upstream Terminus `main-latest` Demo reached `READY` and its socket-only
