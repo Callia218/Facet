@@ -63,8 +63,10 @@ jobs:
           VERSION="${VERSION:-0.1.0}"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
+          # RemoteCall's PAC self-test requires an arm64e process; the project
+          # already declares arm64e for iphoneos, so do not override ARCHS here.
           xcodebuild -project Facet.xcodeproj -scheme Facet \
-            -configuration Release -sdk iphoneos ARCHS=arm64 \
+            -configuration Release -sdk iphoneos ARCHS=arm64e \
             CODE_SIGNING_ALLOWED=NO \
             CONFIGURATION_BUILD_DIR="$RUNNER_TEMP/build" build
 

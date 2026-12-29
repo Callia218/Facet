@@ -68,6 +68,10 @@ example `iPhone19,7 / 24A8428`). Facet adds a narrow fallback using
   instead of the SDK macro. The kernel still receives `count = 0x68`; this
   only removes the build-time dependency on Xcode 27's larger SDK header, so
   the same source also builds on Xcode 26.x runners.
+- The build workflow compiles the app as `arm64e` (matching `project.yml`)
+  instead of the upstream `ARCHS=arm64` override. RemoteCall's
+  `RCLocalPACIA` self-test rejects an arm64 slice because PACIA is a no-op
+  there, which surfaces as `PACIA produced no signature in this process`.
 
 This fallback never takes a kernel address directly from the profile and
 never bypasses the exact-build path. The alias relationship itself is
