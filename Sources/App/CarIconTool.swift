@@ -920,20 +920,67 @@ enum CarIconPackReader {
             throw CarIconPackError.invalid(
                 L("Cannot read icon pack: ") + error.localizedDescription)
         }
+        let entries = Array(archive)
         var appsByID: [String: CarIconTool.CarApp] = [:]
         for app in apps {
             appsByID[app.bundleID.lowercased()] = app
         }
-        var selected: [String: (item: CarIconPackItem, scale: Int)] = [:]
-        var pngCount = 0
-        var index = 0
         let maxEntries = 4096
         let maxIconBytes = 8 * 1024 * 1024
-        for entry in archive {
-            defer { index += 1 }
-            guard index < maxEntries else {
-                throw CarIconPackError.invalid(L("Icon pack has too many files."))
+        guard entries.count < maxEntries else {
+            throw CarIconPackError.invalid(L("Icon pack has too many files."))
+        }
+
+        // Some SnowBoard/Anemone themes ship a semi-transparent rounded frame
+        // overlay (for example iPhoneOverlay@3x.png). Composite it on top of
+        // every matched icon before applying.
+        let overlayNames: Set<String> = [
+            "iphoneoverlay", "iconoverlay", "appiconoverlay", "overlay",
+            "iconmask", "appiconmask", "mask",
+        ]
+        var overlay: UIImage?
+        var overlayScale = 0
+        for entry in entries {
+            guard entry.type == .file else { continue }
+            let path = entry.path
+            guard !path.hasPrefix("__MACOSX/") else { continue }
+            let file = path as NSString
+            guard file.pathExtension.lowercased() == "png" else { continue }
+            var stem = (file.deletingPathExtension as NSString).lastPathComponent
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let lower = stem.lowercased()
+            var scale = 1
+            if lower.hasSuffix("@2x") {
+                scale = 2
+                stem.removeLast(3)
+            } else if lower.hasSuffix("@3x") {
+                scale = 3
+                stem.removeLast(3)
             }
+            let base = stem.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            guard overlayNames.contains(base), scale > overlayScale else { continue }
+            guard entry.uncompressedSize > 0,
+                  entry.uncompressedSize <= UInt64(maxIconBytes) else { continue }
+            var data = Data()
+            do {
+                _ = try archive.extract(entry) { chunk in
+                    guard data.count + chunk.count <= maxIconBytes else {
+                        throw CarIconPackError.invalid(L("Icon is too large"))
+                    }
+                    data.append(chunk)
+                }
+                if let image = UIImage(data: data), image.cgImage != nil {
+                    overlay = image
+                    overlayScale = scale
+                }
+            } catch {
+                continue
+            }
+        }
+
+        var selected: [String: (item: CarIconPackItem, scale: Int)] = [:]
+        var pngCount = 0
+        for entry in entries {
             guard entry.type == .file else { continue }
             let path = entry.path
             guard !path.hasPrefix("__MACOSX/") else { continue }
@@ -968,9 +1015,11 @@ enum CarIconPackReader {
                     }
                     data.append(chunk)
                 }
-                guard let image = UIImage(data: data), image.cgImage != nil else {
+                guard let baseImage = UIImage(data: data), baseImage.cgImage != nil else {
                     continue
                 }
+                let image = composited(baseImage, overlay: overlay)
+                guard image.cgImage != nil else { continue }
                 let name = app.name.isEmpty ? app.bundleID : app.name
                 let layered = app.hasCar
                     ? CarIconApply.inspect(bundleID: app.bundleID).layered
@@ -986,7 +1035,22 @@ enum CarIconPackReader {
         let items = selected.values.map { $0.item }.sorted {
             $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
         }
-        return (items, max(0, pngCount - items.count))
+        let overlayCount = overlay == nil ? 0 : 1
+        return (items, max(0, pngCount - items.count - overlayCount))
+    }
+
+    private static func composited(_ image: UIImage, overlay: UIImage?) -> UIImage {
+        guard let overlay else { return image }
+        let size = image.size
+        guard size.width > 0, size.height > 0 else { return image }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = image.scale
+        format.opaque = false
+        let renderer = UIGraphicsImageRenderer(size: size, format: format)
+        return renderer.image { _ in
+            image.draw(in: CGRect(origin: .zero, size: size))
+            overlay.draw(in: CGRect(origin: .zero, size: size))
+        }
     }
 }
 
