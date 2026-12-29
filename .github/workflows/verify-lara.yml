@@ -1,0 +1,12 @@
+name: Verify lara profile verification
+
+on:
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run Swift profile verification
+        run: xcrun swift scripts/verify-lara-profile.swift
