@@ -4,6 +4,14 @@
 #import "target.h"
 #import "transport.h"
 
+// Facet-local build compatibility: Terminus targets the iOS 27
+// HOST_VM_INFO64 record (0x1a0 bytes = 0x68 32-bit words). Use fixed runtime
+// values instead of the SDK's HOST_VM_INFO64_COUNT/sizeof so the same source
+// also builds with older Xcode SDK headers. The kernel fills the full iOS 27
+// record when host_statistics64 is called with count = 0x68.
+#define KRW_HOST_VM_INFO64_SIZE 0x1a0u
+#define KRW_HOST_VM_INFO64_COUNT 0x68u
+
 NS_ASSUME_NONNULL_BEGIN
 
 @class KRWContext;

@@ -63,6 +63,11 @@ example `iPhone19,7 / 24A8428`). Facet adds a narrow fallback using
   latter requires the decompressed alias kernelcache to match the signed
   profile's `kernel_sha256`. The kernelcache must still parse, derive the
   layout, and win the normal KASLR return-address vote.
+- `sources/krw/krw_internal.h`, `krw_ane_read.m` and `krw_bulk.m` use the fixed
+  iOS 27 `HOST_VM_INFO64` runtime geometry (`0x1a0` bytes / `0x68` words)
+  instead of the SDK macro. The kernel still receives `count = 0x68`; this
+  only removes the build-time dependency on Xcode 27's larger SDK header, so
+  the same source also builds on Xcode 26.x runners.
 
 This fallback never takes a kernel address directly from the profile and
 never bypasses the exact-build path. The alias relationship itself is
