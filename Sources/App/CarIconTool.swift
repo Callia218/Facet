@@ -11,6 +11,7 @@
 import SwiftUI
 import PhotosUI
 import UIKit
+import UniformTypeIdentifiers
 
 struct CarIconTool: View {
     @ObservedObject private var krwAccess = KRWAccessManager.shared
@@ -26,6 +27,13 @@ struct CarIconTool: View {
     @State private var apps: [CarApp] = []
     @State private var appsLoaded = false
     @State private var search = ""
+    @State private var pickingPack = false
+    @State private var importing = false
+    @State private var importProgress = ""
+    @State private var packItems: [CarIconPackItem] = []
+    @State private var packIgnored = 0
+    @State private var showPackSheet = false
+    @State private var feedback: ToolOperationFeedback?
 
     private var filteredApps: [CarApp] {
         let q = search.trimmingCharacters(in: .whitespaces).lowercased()
@@ -53,6 +61,26 @@ struct CarIconTool: View {
                     } footer: {
                         Text(L("You changed one or more icons. They are already saved — refresh once to reload them all at the same time."))
                     }
+                }
+                Section {
+                    Button {
+                        pickingPack = true
+                    } label: {
+                        Label(L("Import icon pack (.zip)"), systemImage: "square.and.arrow.down")
+                    }
+                    .disabled(!appsLoaded || apps.isEmpty || importing)
+                    if importing {
+                        HStack(spacing: 10) {
+                            ProgressView()
+                            Text(importProgress.isEmpty ? L("Importing icon pack…") : importProgress)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                } footer: {
+                    Text(L("Import a SnowBoard/Anemone-style .zip containing IconBundles/<Bundle ID>.png. Only installed apps whose icon is in Assets.car are matched; the icon is written to both light and dark appearance."))
+                }
+                if let feedback {
+                    Section { ToolFeedbackRow(feedback: feedback) }
                 }
                 Section {
                     if !appsLoaded {
@@ -86,6 +114,24 @@ struct CarIconTool: View {
             }
             .searchable(text: $search, prompt: L("Search apps"))
             .task { await loadApps() }
+            .fileImporter(isPresented: $pickingPack, allowedContentTypes: [.zip],
+                          allowsMultipleSelection: false) { result in
+                switch result {
+                case .success(let urls):
+                    if let url = urls.first { importPack(url) }
+                case .failure(let error):
+                    feedback = ToolOperationFeedback(
+                        kind: .error,
+                        title: L("Could not read icon pack"),
+                        detail: error.localizedDescription)
+                }
+            }
+            .sheet(isPresented: $showPackSheet) {
+                CarIconPackImportView(items: packItems, ignored: packIgnored) { selected in
+                    showPackSheet = false
+                    applyPack(selected)
+                }
+            }
         }
         .navigationTitle(L("Modify App Icon"))
         .navigationBarTitleDisplayMode(.inline)
@@ -103,6 +149,86 @@ struct CarIconTool: View {
         }.value
         apps = list
         appsLoaded = true
+    }
+
+    private func importPack(_ url: URL) {
+        guard !importing else { return }
+        importing = true
+        feedback = nil
+        importProgress = L("Reading icon pack…")
+        let installed = apps.filter { $0.hasCar }
+        Task { @MainActor in
+            do {
+                let outcome = try await Task.detached(priority: .userInitiated) {
+                    try CarIconPackReader.read(url: url, apps: installed)
+                }.value
+                importing = false
+                importProgress = ""
+                guard !outcome.items.isEmpty else {
+                    feedback = ToolOperationFeedback(
+                        kind: .warning,
+                        title: L("No matching apps found"),
+                        detail: String(format: L("Matched %d apps; ignored %d icons."),
+                                       outcome.items.count, outcome.ignored))
+                    return
+                }
+                packItems = outcome.items
+                packIgnored = outcome.ignored
+                showPackSheet = true
+            } catch {
+                importing = false
+                importProgress = ""
+                feedback = ToolOperationFeedback(
+                    kind: .error,
+                    title: L("Could not read icon pack"),
+                    detail: error.localizedDescription)
+            }
+        }
+    }
+
+    private func applyPack(_ items: [CarIconPackItem]) {
+        guard !items.isEmpty, !importing else { return }
+        importing = true
+        importProgress = String(format: L("Applying %d icons…"), items.count)
+        feedback = nil
+        Task { @MainActor in
+            let outcome = await Task.detached(priority: .userInitiated) {
+                () -> (applied: Int, failed: [String]) in
+                var applied = 0
+                var failed: [String] = []
+                for item in items {
+                    guard let cg = item.image.cgImage else {
+                        failed.append(item.bundleID)
+                        continue
+                    }
+                    let result = CarIconApply.apply(bundleID: item.bundleID,
+                                                    light: cg, dark: cg)
+                    if result.kind == .success || result.kind == .warning {
+                        CarIconApply.saveApplied(item.bundleID,
+                                                 light: item.image, dark: item.image)
+                        applied += 1
+                    } else {
+                        failed.append(item.bundleID)
+                    }
+                }
+                return (applied, failed)
+            }.value
+            importing = false
+            importProgress = ""
+            if outcome.applied > 0 {
+                pendingRespring = true
+            }
+            let detail: String
+            if outcome.failed.isEmpty {
+                detail = L("Go back and tap “Refresh Home Screen” to reload all changed icons with one respring.")
+            } else {
+                detail = L("Failed: ") + outcome.failed.joined(separator: ", ")
+            }
+            feedback = ToolOperationFeedback(
+                kind: outcome.failed.isEmpty && outcome.applied == items.count ? .success : .warning,
+                title: String(format: L("Applied %d icons"), outcome.applied),
+                detail: detail)
+        }
     }
 }
 
@@ -525,6 +651,172 @@ struct CarAppIcon: View {
         .task(id: bundleID) {
             let img = await CarIconLoader.shared.icon(bundleID)
             if !Task.isCancelled { image = img }
+        }
+    }
+}
+
+// MARK: - Icon pack import (Assets.car / real app icons)
+
+enum CarIconPackError: LocalizedError {
+    case invalid(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .invalid(let message): return message
+        }
+    }
+}
+
+struct CarIconPackItem: Identifiable {
+    let bundleID: String
+    let name: String
+    let image: UIImage
+    var id: String { bundleID }
+}
+
+enum CarIconPackReader {
+    /// Reads `IconBundles/<bundleID>.png` entries from a SnowBoard/Anemone
+    /// style pack and keeps only installed apps whose icon lives in
+    /// Assets.car.
+    static func read(_ url: URL, apps: [CarIconTool.CarApp])
+        throws -> (items: [CarIconPackItem], ignored: Int) {
+        guard !apps.isEmpty else {
+            throw CarIconPackError.invalid(
+                L("No installed apps with an Assets.car were found."))
+        }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let archive: Archive
+        do {
+            archive = try Archive(url: url, accessMode: .read)
+        } catch {
+            throw CarIconPackError.invalid(
+                L("Cannot read icon pack: ") + error.localizedDescription)
+        }
+        var appsByID: [String: CarIconTool.CarApp] = [:]
+        for app in apps {
+            appsByID[app.bundleID.lowercased()] = app
+        }
+        var selected: [String: (item: CarIconPackItem, scale: Int)] = [:]
+        var pngCount = 0
+        var index = 0
+        let maxEntries = 4096
+        let maxIconBytes = 8 * 1024 * 1024
+        for entry in archive {
+            defer { index += 1 }
+            guard index < maxEntries else {
+                throw CarIconPackError.invalid(L("Icon pack has too many files."))
+            }
+            guard entry.type == .file else { continue }
+            let path = entry.path
+            guard !path.hasPrefix("__MACOSX/") else { continue }
+            let file = path as NSString
+            guard file.pathExtension.lowercased() == "png" else { continue }
+            pngCount += 1
+            var stem = (file.deletingPathExtension as NSString).lastPathComponent
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let lower = stem.lowercased()
+            var scale = 1
+            if lower.hasSuffix("@2x") {
+                scale = 2
+                stem.removeLast(3)
+            } else if lower.hasSuffix("@3x") {
+                scale = 3
+                stem.removeLast(3)
+            }
+            stem = stem.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard IconLayout.validBundleID(stem),
+                  let app = appsByID[stem.lowercased()] else { continue }
+            if let current = selected[app.bundleID], current.scale >= scale {
+                continue
+            }
+            guard entry.uncompressedSize > 0,
+                  entry.uncompressedSize <= UInt64(maxIconBytes) else { continue }
+            var data = Data()
+            do {
+                _ = try archive.extract(entry) { chunk in
+                    guard data.count + chunk.count <= maxIconBytes else {
+                        throw CarIconPackError.invalid(
+                            L("Icon is too large") + " · " + file.lastPathComponent)
+                    }
+                    data.append(chunk)
+                }
+                guard let image = UIImage(data: data), image.cgImage != nil else {
+                    continue
+                }
+                let name = app.name.isEmpty ? app.bundleID : app.name
+                selected[app.bundleID] = (
+                    CarIconPackItem(bundleID: app.bundleID, name: name,
+                                    image: image),
+                    scale)
+            } catch {
+                continue
+            }
+        }
+        let items = selected.values.map { $0.item }.sorted {
+            $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+        }
+        return (items, max(0, pngCount - items.count))
+    }
+}
+
+struct CarIconPackImportView: View {
+    @Environment(\.dismiss) private var dismiss
+    let ignored: Int
+    let onApply: ([CarIconPackItem]) -> Void
+    @State private var items: [CarIconPackItem]
+
+    init(items: [CarIconPackItem], ignored: Int,
+         onApply: @escaping ([CarIconPackItem]) -> Void) {
+        _items = State(initialValue: items)
+        self.ignored = ignored
+        self.onApply = onApply
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Text(String(format: L("Matched %d apps; ignored %d icons."),
+                                items.count, ignored))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(items) { item in
+                    HStack(spacing: 12) {
+                        Image(uiImage: item.image)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: 44, height: 44)
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item.name)
+                            Text(item.bundleID)
+                                .font(.caption.monospaced())
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+                }
+                .onDelete { offsets in
+                    items.remove(atOffsets: offsets)
+                }
+            }
+            .navigationTitle(L("Import icon pack"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(L("Cancel")) { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(L("Apply") + " (\(items.count))") {
+                        let selected = items
+                        dismiss()
+                        onApply(selected)
+                    }
+                    .disabled(items.isEmpty)
+                }
+            }
         }
     }
 }

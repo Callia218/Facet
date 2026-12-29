@@ -279,6 +279,17 @@
 "Icon pack has too many files." = "图标包文件过多。";
 "Icon is too large" = "图标文件过大";
 "No matching home-screen apps were found in this icon pack." = "图标包中没有匹配到主屏应用。";
+"Import a SnowBoard/Anemone-style .zip containing IconBundles/<Bundle ID>.png. Only installed apps whose icon is in Assets.car are matched; the icon is written to both light and dark appearance." = "导入包含 IconBundles/<Bundle ID>.png 的 SnowBoard/Anemone 风格 .zip。只匹配图标位于 Assets.car 的已安装应用；图标会同时写入浅色与深色外观。";
+"Importing icon pack…" = "正在导入图标包…";
+"Reading icon pack…" = "正在读取图标包…";
+"Applying %d icons…" = "正在应用 %d 个图标…";
+"No matching apps found" = "没有匹配到应用";
+"Matched %d apps; ignored %d icons." = "已匹配 %d 个应用；忽略 %d 个图标。";
+"Could not read icon pack" = "无法读取图标包";
+"Go back and tap “Refresh Home Screen” to reload all changed icons with one respring." = "返回后点“刷新主屏幕”，一次注销即可重新加载所有已修改的图标。";
+"Applied %d icons" = "已应用 %d 个图标";
+"No installed apps with an Assets.car were found." = "未找到图标位于 Assets.car 的已安装应用。";
+"Import icon pack" = "导入图标包";
 "Select PNGs named by Bundle ID, for example com.apple.Maps.png. Review titles before applying." = "可多选 PNG，文件名使用 Bundle ID，例如 com.apple.Maps.png。应用前可修改名称、左滑移除。";
 "Select a preset or reset an item, then tap Apply." = "选择预设或还原单项后，点右上角「应用」。";
 "Status bar presets" = "状态栏预设";
