@@ -46,19 +46,6 @@ jobs:
       - name: Install ldid
         run: brew install ldid
 
-      - name: Debug libgrabkernel2
-        run: |
-          clang -fobjc-arc -DDEBUG -framework Foundation -lz \
-            -I Sources/Terminus/third_party/libgrabkernel2/include \
-            -I Sources/Terminus/third_party/partial/include \
-            scripts/debug-grab.m \
-            Sources/Terminus/third_party/libgrabkernel2/src/appledb.m \
-            Sources/Terminus/third_party/libgrabkernel2/src/grabkernel.m \
-            Sources/Terminus/third_party/libgrabkernel2/src/utils.m \
-            Sources/Terminus/third_party/partial/src/partial.m \
-            -o /tmp/debug-grab
-          /tmp/debug-grab 24A437 || true
-
       - name: Run isolated regression checks
         run: |
           bash scripts/test-status-bar.sh
@@ -80,6 +67,11 @@ jobs:
             -configuration Release -sdk iphoneos ARCHS=arm64 \
             CODE_SIGNING_ALLOWED=NO \
             CONFIGURATION_BUILD_DIR="$RUNNER_TEMP/build" build
+
+          # Bundle the public 24A437 kernelcache as the lara-f2 alias for
+          # iPhone19,7 / 24A8428 so the device does not need to download it.
+          python3 scripts/fetch-alias-kernelcache.py \
+            --out "$RUNNER_TEMP/build/Facet.app/kernelcache.iPhone19,7-24A8428"
 
           mkdir -p "$RUNNER_TEMP/ipa/Payload"
           cp -R "$RUNNER_TEMP/build/Facet.app" "$RUNNER_TEMP/ipa/Payload/"

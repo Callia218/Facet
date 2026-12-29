@@ -838,10 +838,6 @@ static void KSLideLogToContext(void *opaque, const char *message) {
             [self kernelcacheCacheURLForMachine:machine build:build];
         BOOL preexistingCache = !bundled &&
             [NSFileManager.defaultManager fileExistsAtPath:cacheURL.path];
-        if (bundled) {
-            [self emit:@"KASLR using bundled exact-build kernelcache"];
-        }
-
         KSLideStatus status = KSLideStatusError;
         KSLideResult result = {0};
         NSString *writableDirectory = self.documentsURL.path;
@@ -866,6 +862,12 @@ static void KSLideLogToContext(void *opaque, const char *message) {
         const BOOL aliasWildcard =
             aliasConfigured && expectedKernelUUID.length == 0;
         BOOL usedAlias = NO;
+        if (bundled) {
+            [self emit:aliasConfigured ?
+                @"KASLR using bundled lara-f2 alias kernelcache" :
+                @"KASLR using bundled exact-build kernelcache"];
+            usedAlias = aliasConfigured;
+        }
         for (NSUInteger attempt = 0; attempt < 2; ++attempt) {
             if (!bundled) {
                 if (![NSFileManager.defaultManager

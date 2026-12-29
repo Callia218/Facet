@@ -6,7 +6,7 @@
 
 ### 新增
 
-- **lara-f2 签名配置别名回退**：对 AppleDB 没有 kernelcache 的未公开预装版本（例如 `iPhone19,7 / 24A8428`），可通过 lara-f2 的 Ed25519 签名配置选择同一内核的公开别名版本。Terminus 仍会下载该别名 kernelcache 并从它推导布局，且必须与签名配置中的 `terminus_port` 布局完全一致；别名关系本身仍未经实机验证。
+- **lara-f2 签名配置别名回退**：对 AppleDB 没有 kernelcache 的未公开预装版本（例如 `iPhone19,7 / 24A8428`），可通过 lara-f2 的 Ed25519 签名配置选择同一内核的公开别名版本。Terminus 仍会下载该别名 kernelcache 并从它推导布局，且必须与签名配置中的 `terminus_port` 布局完全一致；别名关系本身仍未经实机验证。构建流程还会把公开的 24A437 kernelcache 打进 `iPhone19,7 / 24A8428` 的安装包，使别名路径无需在设备上下载。
 
 ## [0.4.0] - 2026-12-29
 

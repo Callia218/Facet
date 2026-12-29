@@ -74,6 +74,14 @@ never bypasses the exact-build path. The alias relationship itself is
 `unverified on-device`, exactly as lara-f2's database states; a failed vote or
 layout mismatch stops before kernel access.
 
+For `iPhone19,7 / 24A8428`, the build workflow also downloads the public
+24A437 kernelcache IM4P from Apple's IPSW with `scripts/fetch-alias-kernelcache.py`,
+verifies its SHA-256 and places it in the app bundle as
+`kernelcache.iPhone19,7-24A8428`. Terminus treats that bundled file as the
+signed alias kernelcache: it still checks the decompressed SHA-256, derives the
+layout, compares it with the signed `terminus_port` layout and runs the KASLR
+vote. This avoids depending on the device being able to reach Apple's CDN.
+
 Validation boundary:
 
 - Upstream Terminus `main-latest` Demo reached `READY` and its socket-only
