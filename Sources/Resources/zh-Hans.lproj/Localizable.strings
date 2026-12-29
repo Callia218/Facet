@@ -1508,3 +1508,5 @@
 "Reverted %d app(s) to Ask" = "已将 %d 个 App 还原为询问";
 "If an app still prompts, reboot to apply." = "若仍有 App 弹窗，重启手机即可生效。";
 "Could not update clipboard access" = "无法更新剪切板权限";
+"Live-ticking seconds" = "秒数实时跳动";
+"Live seconds re-render the status bar every second, which uses more battery and can make SpringBoard feel laggy. Leave off unless you want the seconds to tick." = "实时秒会每秒重绘一次状态栏，更耗电、还可能让 SpringBoard 变卡。不需要秒数跳动就别开。";

@@ -1260,3 +1260,5 @@
 "Reverted %d app(s) to Ask" = "Reverted %d app(s) to Ask";
 "If an app still prompts, reboot to apply." = "If an app still prompts, reboot to apply.";
 "Could not update clipboard access" = "Could not update clipboard access";
+"Live-ticking seconds" = "Live-ticking seconds";
+"Live seconds re-render the status bar every second, which uses more battery and can make SpringBoard feel laggy. Leave off unless you want the seconds to tick." = "Live seconds re-render the status bar every second, which uses more battery and can make SpringBoard feel laggy. Leave off unless you want the seconds to tick.";
