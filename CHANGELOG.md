@@ -7,8 +7,36 @@ English | [简体中文](CHANGELOG_ZH-CN.md)
 ### Added
 
 - **lara-f2 signed-profile alias fallback**: unpublished preinstalled builds that AppleDB has no kernelcache for (for example `iPhone19,7 / 24A8428`) can use lara-f2's Ed25519-signed profile to select a same-kernel public alias build. Terminus still downloads that alias kernelcache and must derive a layout matching the signed `terminus_port` block; the alias relationship remains unverified on-device. The build workflow also bundles the public 24A437 kernelcache for `iPhone19,7 / 24A8428` so the alias path works without an on-device download.
-- **arm64e build**: the workflow now builds the app as `arm64e`, so RemoteCall's PAC self-test passes on device instead of failing with `PACIA produced no signature in this process`.
-- **RemoteCall SpringBoard class preload**: class lookups now load SpringBoard/SpringBoardHome first, fixing actions such as Home Screen Grid and Hide Icon Labels failing with `Duo RemoteCall overlay failed` when those frameworks were not yet loaded.
+- **RemoteCall reboot-required state**: when a RemoteCall cleanup fails and retains unsafe kernel state, the RemoteCall page now shows a red reboot-required warning and disables the getpid self-test and action buttons until the device is rebooted.
+
+### Fixed
+
+- **Home Screen Grid / SpringBoard class lookup (from upstream 0.4.2)**: RemoteCall now resolves SpringBoard-private classes with a remote `NSClassFromString` fallback instead of loading SpringBoard.framework into Facet; on-device Home Screen Grid verification is still pending.
+
+## [0.4.2] - 2026-12-29
+
+Supports iOS/iPadOS 27.0–27.2.1.
+
+### Added
+
+- **Status bar clock seconds**: when the time format includes seconds, the clock now ticks live every second instead of only updating each minute.
+- **Import a font by path**: in System Font, import a `.ttf` / `.ttc` / `.otf` directly from a file path, in addition to the file picker.
+- **Sort apps by icon color**: a new Home Organizer option that arranges apps into a color order.
+
+### Fixed
+
+- Fixed initialization and "Apply" failures/crashes on more device models.
+- Fixed importing fonts from files other apps provide.
+- Removed an incorrect signing/Bundle ID warning that could appear even when everything was working.
+- Various stability fixes.
+
+## [0.4.1] - 2026-12-29
+
+Supports iOS/iPadOS 27.0–27.2.1.
+
+### Fixed
+
+- Fixed known issues.
 
 ## [0.4.0] - 2026-12-29
 

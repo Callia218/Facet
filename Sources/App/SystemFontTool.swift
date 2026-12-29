@@ -295,6 +295,76 @@ final class SystemFontCatalogStore: ObservableObject {
         inspectFontIfNeeded(at: item.path)
     }
 
+    /// Import a font by absolute filesystem path. Reads sandbox-accessible
+    /// paths directly; for paths outside the sandbox (other apps, system font
+    /// directories) it falls back to the Terminus/KRW file backend, so the
+    /// font must have an active KRW session when the path is privileged.
+    func importLocalFont(fromPath rawPath: String) throws {
+        let path = rawPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !path.isEmpty, path.hasPrefix("/") else {
+            throw Self.fontImportError(L("Enter an absolute path that starts with “/”."))
+        }
+        let fileURL = URL(fileURLWithPath: path)
+        let fm = FileManager.default
+        var isDir: ObjCBool = false
+        guard !(fm.fileExists(atPath: path, isDirectory: &isDir) && isDir.boolValue) else {
+            throw Self.fontImportError(L("That path is a folder, not a font file."))
+        }
+
+        // Prefer a direct read; fall back to the KRW backend for privileged paths.
+        var data = fm.isReadableFile(atPath: path) ? try? Data(contentsOf: fileURL) : nil
+        if data == nil {
+            data = ToolBackendRegistry.shared.readFile(at: path)
+        }
+        guard let fontData = data, !fontData.isEmpty else {
+            throw Self.fontImportError(String(
+                format: L("Could not read a font at %@. Check the path, or activate system file access for paths outside the app."),
+                path))
+        }
+        guard Self.looksLikeFont(fontData) else {
+            throw Self.fontImportError(L("That file is not a .ttf / .ttc / .otf font."))
+        }
+
+        let docs = fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let folder = docs.appendingPathComponent("CustomFonts", isDirectory: true)
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        let destination = folder.appendingPathComponent(fileURL.lastPathComponent)
+        if fm.fileExists(atPath: destination.path) {
+            try fm.removeItem(at: destination)
+        }
+        try fontData.write(to: destination)
+
+        let name = fileURL.deletingPathExtension().lastPathComponent
+        let item = ImportedLocalFont(name: name, path: destination.path)
+        localFonts.removeAll { $0.path == item.path }
+        localFonts.insert(item, at: 0)
+        inspections.removeValue(forKey: item.path)
+        inspectingPaths.remove(item.path)
+        Self.saveLocalFonts(localFonts)
+        inspectFontIfNeeded(at: item.path)
+    }
+
+    private static func fontImportError(_ message: String) -> NSError {
+        NSError(domain: "FacetFontImport", code: 1,
+                userInfo: [NSLocalizedDescriptionKey: message])
+    }
+
+    /// Lightweight sfnt magic check: TrueType (0x00010000 / "true"), OpenType
+    /// ("OTTO"), PostScript ("typ1") and TrueType Collection ("ttcf"). Covers
+    /// .ttf / .ttc / .otf without a full parse (CGFont rejects collections).
+    private static func looksLikeFont(_ data: Data) -> Bool {
+        guard data.count >= 4 else { return false }
+        let magic = Array(data.prefix(4))
+        let signatures: [[UInt8]] = [
+            [0x00, 0x01, 0x00, 0x00], // TrueType
+            [0x4F, 0x54, 0x54, 0x4F], // OTTO
+            [0x74, 0x72, 0x75, 0x65], // true
+            [0x74, 0x74, 0x63, 0x66], // ttcf (collection)
+            [0x74, 0x79, 0x70, 0x31], // typ1
+        ]
+        return signatures.contains(magic)
+    }
+
     /// Kept for call sites from older builds; imported files are now kept in
     /// their original form and converted per target at apply time.
     func portExistingFonts() {}
@@ -506,6 +576,8 @@ struct SystemFontTool: View {
 
     @State private var target: SystemFontTarget = .regular
     @State private var showingImporter = false
+    @State private var showingPathImport = false
+    @State private var customFontPath = ""
     @State private var showingRepoSheet = false
     @State private var feedback: ToolOperationFeedback?
     @State private var isApplying = false
@@ -616,6 +688,14 @@ struct SystemFontTool: View {
                         showingImporter = true
                     } label: {
                         Label(L("Import Local Fonts (.ttf / .ttc / .otf)"), systemImage: "plus.circle.fill")
+                    }
+                    .disabled(isBusy)
+
+                    Button {
+                        customFontPath = ""
+                        showingPathImport = true
+                    } label: {
+                        Label(L("Import Font from Path…"), systemImage: "folder.badge.plus")
                     }
                     .disabled(isBusy)
 
@@ -753,13 +833,13 @@ struct SystemFontTool: View {
                 refreshTargetSizes()
             }
         }
-        .fileImporter(
-            isPresented: $showingImporter,
-            allowedContentTypes: Self.fontTypes,
-            allowsMultipleSelection: true
-        ) { result in
-            switch result {
-            case .success(let urls):
+        .sheet(isPresented: $showingImporter) {
+            // asCopy picker: iOS copies the chosen files into a container Facet
+            // owns, so their bytes are readable without a security-scoped
+            // bookmark. The plain SwiftUI `.fileImporter` greys out non-owned
+            // font files and its security-scoped copy fails for them.
+            FontCopyDocumentPicker(types: Self.fontTypes) { urls in
+                showingImporter = false
                 guard !urls.isEmpty else { return }
                 var ok = 0
                 var lastError: String?
@@ -780,13 +860,17 @@ struct SystemFontTool: View {
                         title: L("Could not import font"),
                         detail: lastError)
                 }
-            case .failure(let error):
-                feedback = ToolOperationFeedback(
-                    kind: .error,
-                    title: L("Could not import font"),
-                    detail: error.localizedDescription
-                )
             }
+            .ignoresSafeArea()
+        }
+        .alert(L("Import Font from Path"), isPresented: $showingPathImport) {
+            TextField("/var/mobile/…/Font.ttf", text: $customFontPath)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            Button(L("Import")) { importFontFromPath() }
+            Button(L("Cancel"), role: .cancel) {}
+        } message: {
+            Text(L("Enter an absolute path to a .ttf / .ttc / .otf file. Paths outside the app require active system file access."))
         }
         .sheet(isPresented: $showingRepoSheet) {
             FontRepoManagerSheet(catalog: catalog)
@@ -807,6 +891,23 @@ struct SystemFontTool: View {
             sizes[item] = Self.targetFileSize(item)
         }
         targetSizes = sizes
+    }
+
+    private func importFontFromPath() {
+        let path = customFontPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !path.isEmpty else { return }
+        do {
+            try catalog.importLocalFont(fromPath: path)
+            feedback = ToolOperationFeedback(
+                kind: .info,
+                title: String(format: L("Imported font: %@"),
+                              (path as NSString).lastPathComponent))
+        } catch {
+            feedback = ToolOperationFeedback(
+                kind: .error,
+                title: L("Could not import font"),
+                detail: error.localizedDescription)
+        }
     }
 
     nonisolated private static func targetFileSize(_ target: SystemFontTarget) -> Int64 {
@@ -1446,6 +1547,47 @@ private struct FontRepoManagerSheet: View {
                 }
                 Button(L("Cancel"), role: .cancel) {}
             }
+        }
+    }
+}
+
+// MARK: - asCopy document picker (multi-select, for font import)
+
+/// Multi-select `UIDocumentPickerViewController` in copy mode. `asCopy: true`
+/// makes iOS copy each chosen file into a container Facet owns, so the bytes are
+/// readable without a security-scoped bookmark — the plain SwiftUI
+/// `.fileImporter` leaves non-owned font files unselectable (greyed out) and its
+/// security-scoped copy fails for them.
+private struct FontCopyDocumentPicker: UIViewControllerRepresentable {
+    let types: [UTType]
+    let onPick: ([URL]) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(onPick: onPick) }
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
+        picker.allowsMultipleSelection = true
+        picker.shouldShowFileExtensions = true
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIDocumentPickerViewController, context: Context) {}
+
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        private let onPick: ([URL]) -> Void
+        private var done = false
+        init(onPick: @escaping ([URL]) -> Void) { self.onPick = onPick }
+
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            guard !done else { return }
+            done = true
+            onPick(urls)
+        }
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+            guard !done else { return }
+            done = true
+            onPick([])
         }
     }
 }

@@ -2,35 +2,24 @@
 #import "FacetRemoteCallActions.h"
 
 #import <string.h>
-#import <dlfcn.h>
-
-// RCDuoClass resolves a class by calling objc_getClass() in *this* process and
-// translating the shared-cache address into SpringBoard's mapping. That only
-// works for frameworks already loaded here, so SpringBoard's own classes
-// (SBIconController, SBHIconManager, …) need their private frameworks dlopen'd
-// into Facet first. RCDuoClass preloads Foundation/UIKit/QuartzCore but not
-// these; load them once on demand.
-static void FacetRCEnsureSpringBoardClasses(void) {
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        dlopen("/System/Library/PrivateFrameworks/SpringBoard.framework/SpringBoard",
-               RTLD_LAZY | RTLD_LOCAL);
-        dlopen("/System/Library/PrivateFrameworks/SpringBoardHome.framework/SpringBoardHome",
-               RTLD_LAZY | RTLD_LOCAL);
-    });
-}
 
 static NSError *FacetRCActionError(NSString *message) {
     return [NSError errorWithDomain:@"Facet.RemoteCall" code:100
                            userInfo:@{NSLocalizedDescriptionKey: message}];
 }
 
+// Resolve classes locally when already loaded in the shared cache, and fall
+// back to remote NSClassFromString inside SpringBoard for SpringBoard-private
+// classes (dlopen'ing SpringBoard.framework outside SpringBoard asserts in
+// SBStaticInitializer on iOS 27).
 static uint64_t FacetRCClass(RCDuoRemoteContext *remote, const char *name) {
-    // RCDuoClass resolves the class in this process before translating its
-    // shared-cache address, so SpringBoard's private frameworks must be loaded
-    // here for SBIconController/SBIconView/etc. to resolve at all.
-    FacetRCEnsureSpringBoardClasses();
-    return RCDuoRemoteLookupClass(remote, name);
+    uint64_t cls = RCDuoRemoteLookupClass(remote, name);
+    if (cls) return cls;
+    uint64_t str = RCDuoRemoteCreateString(remote, name, NULL);
+    if (!str) return 0;
+    (void)RCDuoRemoteCallFunction(remote, "NSClassFromString", &str, 1, &cls,
+                                  NULL);
+    return cls;
 }
 
 static uint64_t FacetRCSel(RCDuoRemoteContext *remote, const char *name) {
@@ -59,6 +48,90 @@ static BOOL FacetRCRequire(uint64_t value, const char *what,
     if (error) *error = FacetRCActionError([NSString stringWithFormat:
         @"SpringBoard did not provide %s", what]);
     return NO;
+}
+
+// Resolve a shared-cache symbol inside SpringBoard with its own dlsym.
+static uint64_t FacetRCRemoteSymbol(RCDuoRemoteContext *remote,
+                                    const char *name, NSError **error) {
+    uint64_t ns = RCDuoRemoteCreateString(remote, name, error);
+    if (!ns) return 0;
+    uint64_t cstr = 0;
+    if (!FacetRCMsg(remote, ns, "UTF8String", 0, 0, 0, 0, &cstr, error) ||
+        !cstr) return 0;
+    uint64_t args[2] = {(uint64_t)(intptr_t)RTLD_DEFAULT, cstr};
+    uint64_t symbol = 0;
+    if (!FacetRCCall(remote, "dlsym", args, 2, &symbol, error) || !symbol) {
+        if (error && !*error) {
+            *error = FacetRCActionError([NSString stringWithFormat:
+                @"SpringBoard symbol %s was unavailable", name]);
+        }
+        return 0;
+    }
+    return symbol;
+}
+
+// RemoteCall's ABI passes only integer x0-x7 arguments, so an NSTimer factory
+// (whose NSTimeInterval argument lives in d0) cannot be called. A GCD source
+// timer uses only integer arguments. Its handler is the aggregator's own
+// -_updateTimeItems IMP, with the aggregator installed as the dispatch
+// context, so it runs on SpringBoard's main queue once a second.
+static BOOL FacetRCInstallSecondTicker(RCDuoRemoteContext *remote,
+                                       uint64_t aggregator,
+                                       uint64_t updateSelector,
+                                       NSError **error) {
+    // Idempotent per SpringBoard lifetime: keep the source associated with
+    // the aggregator under the _updateTimeItems selector as a unique key.
+    uint64_t existing = 0;
+    uint64_t getArgs[2] = {aggregator, updateSelector};
+    if (FacetRCCall(remote, "objc_getAssociatedObject", getArgs, 2,
+                    &existing, NULL) && existing) {
+        return YES;
+    }
+
+    uint64_t updateIMP = 0;
+    if (!FacetRCMsg(remote, aggregator, "methodForSelector:", updateSelector,
+                    0, 0, 0, &updateIMP, error) || !updateIMP) {
+        if (error && !*error) *error = FacetRCActionError(
+            @"SpringBoard _updateTimeItems IMP was unavailable");
+        return NO;
+    }
+
+    uint64_t timerType = FacetRCRemoteSymbol(remote,
+        "_dispatch_source_type_timer", error);
+    if (!timerType) return NO;
+    uint64_t mainQueue = FacetRCRemoteSymbol(remote, "_dispatch_main_q",
+                                             error);
+    if (!mainQueue) return NO;
+
+    uint64_t createArgs[4] = {timerType, 0, 0, mainQueue};
+    uint64_t source = 0;
+    if (!FacetRCCall(remote, "dispatch_source_create", createArgs, 4,
+                     &source, error) || !source) return NO;
+
+    uint64_t contextArgs[2] = {source, aggregator};
+    if (!FacetRCCall(remote, "dispatch_set_context", contextArgs, 2,
+                     NULL, error)) return NO;
+
+    uint64_t handlerArgs[2] = {source, updateIMP};
+    if (!FacetRCCall(remote, "dispatch_source_set_event_handler_f",
+                     handlerArgs, 2, NULL, error)) return NO;
+
+    // DISPATCH_TIME_NOW = 0; 1 s period; 10 ms leeway.
+    uint64_t timerArgs[4] = {source, 0, 1000000000ULL, 10000000ULL};
+    if (!FacetRCCall(remote, "dispatch_source_set_timer", timerArgs, 4,
+                     NULL, error)) return NO;
+
+    uint64_t resumeArgs[1] = {source};
+    if (!FacetRCCall(remote, "dispatch_resume", resumeArgs, 1,
+                     NULL, error)) return NO;
+
+    // OBJC_ASSOCIATION_ASSIGN keeps the raw pointer; the +1 reference from
+    // dispatch_source_create is intentionally never released, so the timer
+    // stays alive for SpringBoard's lifetime.
+    uint64_t setArgs[4] = {aggregator, updateSelector, source, 0};
+    (void)FacetRCCall(remote, "objc_setAssociatedObject", setArgs, 4,
+                      NULL, NULL);
+    return YES;
 }
 
 BOOL FacetRCActionStatusBarTimeFormat(RCDuoRemoteContext *remote,
@@ -103,6 +176,22 @@ BOOL FacetRCActionStatusBarTimeFormat(RCDuoRemoteContext *remote,
     (void)FacetRCMsg(remote, aggregator,
                      "performSelectorOnMainThread:withObject:waitUntilDone:",
                      update, 0, 0, 0, NULL, error);
+
+    // SpringBoard only refreshes its status-bar clock once a minute. A format
+    // containing seconds therefore stays static until the minute changes;
+    // refresh the time items from a 1-second GCD timer on SpringBoard's main
+    // queue so the seconds actually tick.
+    BOOL hasSeconds = [format rangeOfString:@"s"].location != NSNotFound ||
+                      [format rangeOfString:@"S"].location != NSNotFound;
+    if (hasSeconds) {
+        NSError *tickerError = nil;
+        if (!FacetRCInstallSecondTicker(remote, aggregator, update,
+                                        &tickerError)) {
+            if (error) *error = tickerError ?: FacetRCActionError(
+                @"SpringBoard second-ticker installation failed");
+            return NO;
+        }
+    }
     return YES;
 }
 
@@ -631,7 +720,6 @@ BOOL FacetRCActionHomeScreenGrid(RCDuoRemoteContext *remote, int columns,
 // integer-only remote call. Reverts on respring.
 static uint64_t FacetRCHomeFolderViewLayer(RCDuoRemoteContext *remote,
                                            NSError **error) {
-    FacetRCEnsureSpringBoardClasses();
     // Diagnostic: on failure the error reports every hop's value so the break
     // point is visible from the RemoteCall log.
     uint64_t clsIcon = FacetRCClass(remote, "SBIconController");

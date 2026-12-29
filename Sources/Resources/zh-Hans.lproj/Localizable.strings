@@ -1260,6 +1260,8 @@
 "RemoteCall Log" = "远程调用日志";
 "SpringBoard RemoteCall" = "SpringBoard 远程调用";
 "Socket carrier ready" = "Socket 载体就绪";
+"Reboot required" = "需要重启";
+"RemoteCall is disabled until you reboot. A previous action did not finish restoring SpringBoard state; shut down and power on again before retrying." = "远程调用已停用，直到你重启设备。上一次操作没有完成 SpringBoard 状态恢复；请先正常关机再开机，然后重试。";
 "Status Bar Time Format" = "状态栏时间格式";
 "Dock Columns" = "程序坞列数";
 "Home Screen Grid" = "主屏网格";
@@ -1470,3 +1472,10 @@
 "Icon cache refreshed" = "已刷新图标缓存";
 "Respringing…" = "正在注销桌面…";
 "This app uses an iOS 26 layered (Liquid Glass) icon. Replacing it may not fully take effect — support is not guaranteed." = "此应用是 iOS 26 分层（液态玻璃）图标，替换可能不完全生效——不保证支持。";
+"Import Font from Path…" = "从路径导入字体…";
+"Import Font from Path" = "从路径导入字体";
+"Enter an absolute path to a .ttf / .ttc / .otf file. Paths outside the app require active system file access." = "输入 .ttf / .ttc / .otf 字体文件的绝对路径。App 沙盒以外的路径需要先激活系统文件访问。";
+"Enter an absolute path that starts with “/”." = "请输入以“/”开头的绝对路径。";
+"That path is a folder, not a font file." = "该路径是文件夹，不是字体文件。";
+"Could not read a font at %@. Check the path, or activate system file access for paths outside the app." = "无法读取 %@ 处的字体。请检查路径，或为沙盒以外的路径激活系统文件访问。";
+"That file is not a .ttf / .ttc / .otf font." = "该文件不是 .ttf / .ttc / .otf 字体。";

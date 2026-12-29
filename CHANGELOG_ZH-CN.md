@@ -7,8 +7,36 @@
 ### 新增
 
 - **lara-f2 签名配置别名回退**：对 AppleDB 没有 kernelcache 的未公开预装版本（例如 `iPhone19,7 / 24A8428`），可通过 lara-f2 的 Ed25519 签名配置选择同一内核的公开别名版本。Terminus 仍会下载该别名 kernelcache 并从它推导布局，且必须与签名配置中的 `terminus_port` 布局完全一致；别名关系本身仍未经实机验证。构建流程还会把公开的 24A437 kernelcache 打进 `iPhone19,7 / 24A8428` 的安装包，使别名路径无需在设备上下载。
-- **arm64e 构建**：构建流程改为 `arm64e`，使 RemoteCall 的 PAC 自检能在实机通过，不再出现 `PACIA produced no signature in this process`。
-- **RemoteCall 预加载 SpringBoard 类**：类查找前先加载 SpringBoard/SpringBoardHome，修复主屏网格、隐藏图标名称等操作在框架尚未加载时失败并报 `Duo RemoteCall overlay failed` 的问题。
+- **RemoteCall 需重启状态提示**：当远程调用清理失败并保留内核状态时，页面会显示红色“需要重启”警告，并禁用 getpid 自检和各操作按钮，直到设备重启。
+
+### 修复
+
+- **主屏网格 / SpringBoard 类查找（合并上游 0.4.2）**：RemoteCall 改用 SpringBoard 内的 `NSClassFromString` 远端回退解析私有类，不再把 SpringBoard.framework 加载进 Facet；主屏网格实机结果仍待验证。
+
+## [0.4.2] - 2026-12-29
+
+支持 iOS/iPadOS 27.0–27.2.1。
+
+### 新增
+
+- **状态栏时钟秒数**：当时间格式包含秒时，秒数现在每秒实时跳动，而不再是每分钟才更新一次。
+- **从路径导入字体**：系统字体支持直接填文件路径导入 `.ttf` / `.ttc` / `.otf`，不止文件选择器。
+- **按图标颜色排序**：桌面整理新增按图标颜色排列 App 的选项。
+
+### 修复
+
+- 修复更多机型上初始化与「应用」失败/闪退的问题。
+- 修复从其它 App 提供的文件导入字体的问题。
+- 去掉一个即使一切正常也可能弹出的签名 / Bundle ID 误报提示。
+- 若干稳定性修复。
+
+## [0.4.1] - 2026-12-29
+
+支持 iOS/iPadOS 27.0–27.2.1。
+
+### 修复
+
+- 修复已知问题。
 
 ## [0.4.0] - 2026-12-29
 

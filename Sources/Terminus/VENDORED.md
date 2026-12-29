@@ -2,9 +2,13 @@
 
 - Upstream: <https://github.com/Revealer-team/Terminus>
 - Commit: `ab98ffe002422df52f26d3480f6e839ac982f51f` (main, 2026-12-28)
+- KASLR memory-pressure fix: `413245efd3ffce3d4d91f711784503b4417673a4`
+  (`Bound KASLR memory pressure dynamically`, #60, 2026-12-28)
 - License: GNU GPL v3 (see `LICENSE.txt`)
 
-The upstream kernel engine is vendored unchanged:
+The upstream kernel engine is vendored from `ab98ffe`, with
+`sources/kaslr/kaslr_slide.c` synced from the upstream #60 fix (`413245e`) plus
+a local high-memory reserve floor for devices reporting 5–6.5 GiB available:
 
 - `sources/kaslr` — freed-stack KASLR disclosure and exact-kernelcache layout parser
 - `sources/krw` — ANE/socket carrier, MTE-tagged pointer handling, dynamic target selection
@@ -26,12 +30,12 @@ operation-callback API in `duo_milestone.h/.m`
 SpringBoard actions inside the same verified socket-only Duo session without
 altering the upstream carrier, KASLR or restore logic.
 
-Facet's `FacetRemoteCallActions.m` resolves SpringBoard classes in its own
-process before translating their shared-cache addresses. `FacetRCClass` now
-loads `SpringBoard.framework` and `SpringBoardHome.framework` first (the
-existing page-flip helper already did this), so actions such as
-`homeScreenGrid` and `hideIconLabels` no longer fail with
-`Duo RemoteCall overlay failed` when the frameworks were not yet loaded.
+Facet's `FacetRemoteCallActions.m` resolves SpringBoard-private classes with a
+remote `NSClassFromString` fallback inside SpringBoard (merged from upstream
+v0.4.2, commit `62bfd36`). `FacetRCClass` first tries the local shared-cache
+lookup and then calls `NSClassFromString` in SpringBoard. The earlier local
+`dlopen(SpringBoard.framework)` preload was removed because it asserts in
+`SBStaticInitializer` on iOS 27.
 
 `sources/krw/krw_socket.m` / `krw_internal.h` also carry a local socket
 carrier safety change: the fake receive queue is now armed only for the
@@ -75,10 +79,10 @@ example `iPhone19,7 / 24A8428`). Facet adds a narrow fallback using
   instead of the SDK macro. The kernel still receives `count = 0x68`; this
   only removes the build-time dependency on Xcode 27's larger SDK header, so
   the same source also builds on Xcode 26.x runners.
-- The build workflow compiles the app as `arm64e` (matching `project.yml`)
-  instead of the upstream `ARCHS=arm64` override. RemoteCall's
-  `RCLocalPACIA` self-test rejects an arm64 slice because PACIA is a no-op
-  there, which surfaces as `PACIA produced no signature in this process`.
+- The build workflow compiles the app as `arm64e`, matching upstream 0.4.2 and
+  `project.yml`. RemoteCall's `RCLocalPACIA` self-test rejects an arm64 slice
+  because PACIA is a no-op there, which surfaces as
+  `PACIA produced no signature in this process`.
 
 This fallback never takes a kernel address directly from the profile and
 never bypasses the exact-build path. The alias relationship itself is
@@ -105,5 +109,14 @@ Validation boundary:
   kernel version is the `xnu-13432.2.10~2` string reported by the 24A8428
   device. This validates the alias source, not the unpublished 24A8428 image
   itself; on-device 24A8428 compatibility is still unverified.
-- Facet's new build has only been host-built in this environment; it has not
-  been installed or run on a physical device.
+- Facet on the user's `iPhone19,7 / 24A8428` initialized Terminus from
+  the bundled 24A437 kernelcache: KASLR resolved `slide=0x2d5fc000`,
+  `base=0xfffffe0034608000`, the socket carrier became ready and the
+  read/write probe passed.
+- The arm64e build's RemoteCall `getpid` preflight returned `3119` for the
+  expected SpringBoard pid `3119`.
+- The Home Screen Grid action failed before the upstream class-lookup fix with
+  `Duo RemoteCall overlay failed`; the merged upstream `NSClassFromString`
+  fallback has not yet been re-tested on device. That failed call left
+  `reboot_required=1`, and the UI now surfaces this state and disables further
+  RemoteCall actions until the device is rebooted.

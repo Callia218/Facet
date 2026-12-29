@@ -1,4 +1,4 @@
-﻿// Facet localization
+// Facet localization
 "%d files" = "%d 個檔案";
 "A toolbox for your iPhone" = "iPhone 多功能工具";
 "About" = "關於";
@@ -1260,6 +1260,8 @@
 "RemoteCall Log" = "遠端呼叫記錄";
 "SpringBoard RemoteCall" = "SpringBoard 遠端呼叫";
 "Socket carrier ready" = "Socket 載體就緒";
+"Reboot required" = "需要重新開機";
+"RemoteCall is disabled until you reboot. A previous action did not finish restoring SpringBoard state; shut down and power on again before retrying." = "遠端呼叫已停用，直到你重新開機。上一次操作沒有完成 SpringBoard 狀態恢復；請先正常關機再開機，然後重試。";
 "Status Bar Time Format" = "狀態列時間格式";
 "Dock Columns" = "Dock 欄數";
 "Home Screen Grid" = "主畫面格線";
@@ -1470,3 +1472,10 @@
 "Icon cache refreshed" = "已刷新圖示快取";
 "Respringing…" = "正在登出桌面…";
 "This app uses an iOS 26 layered (Liquid Glass) icon. Replacing it may not fully take effect — support is not guaranteed." = "此 App 是 iOS 26 分層（液態玻璃）圖示，替換可能不完全生效——不保證支援。";
+"Import Font from Path…" = "從路徑匯入字型…";
+"Import Font from Path" = "從路徑匯入字型";
+"Enter an absolute path to a .ttf / .ttc / .otf file. Paths outside the app require active system file access." = "輸入 .ttf / .ttc / .otf 字型檔案的絕對路徑。App 沙盒以外的路徑需要先啟用系統檔案存取。";
+"Enter an absolute path that starts with “/”." = "請輸入以「/」開頭的絕對路徑。";
+"That path is a folder, not a font file." = "該路徑是資料夾，不是字型檔案。";
+"Could not read a font at %@. Check the path, or activate system file access for paths outside the app." = "無法讀取 %@ 的字型。請檢查路徑，或為沙盒以外的路徑啟用系統檔案存取。";
+"That file is not a .ttf / .ttc / .otf font." = "該檔案不是 .ttf / .ttc / .otf 字型。";

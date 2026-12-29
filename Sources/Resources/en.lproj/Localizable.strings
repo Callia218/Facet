@@ -1230,3 +1230,10 @@
 "File access detail" = "File access detail";
 
 "Previous session log" = "Previous session log";
+"Import Font from Path…" = "Import Font from Path…";
+"Import Font from Path" = "Import Font from Path";
+"Enter an absolute path to a .ttf / .ttc / .otf file. Paths outside the app require active system file access." = "Enter an absolute path to a .ttf / .ttc / .otf file. Paths outside the app require active system file access.";
+"Enter an absolute path that starts with “/”." = "Enter an absolute path that starts with “/”.";
+"That path is a folder, not a font file." = "That path is a folder, not a font file.";
+"Could not read a font at %@. Check the path, or activate system file access for paths outside the app." = "Could not read a font at %@. Check the path, or activate system file access for paths outside the app.";
+"That file is not a .ttf / .ttc / .otf font." = "That file is not a .ttf / .ttc / .otf font.";
