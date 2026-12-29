@@ -2,6 +2,12 @@
 
 [English](CHANGELOG.md) | 简体中文
 
+## [未发布]
+
+### 新增
+
+- **lara-f2 签名配置别名回退**：对 AppleDB 没有 kernelcache 的未公开预装版本（例如 `iPhone19,7 / 24A8428`），可通过 lara-f2 的 Ed25519 签名配置选择同一内核的公开别名版本。Terminus 仍会下载该别名 kernelcache 并从它推导布局，且必须与签名配置中的 `terminus_port` 布局完全一致；别名关系本身仍未经实机验证。
+
 ## [0.4.0] - 2026-12-29
 
 支持 iOS/iPadOS 27.0–27.2.1。

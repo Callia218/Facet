@@ -34,10 +34,52 @@ a kernel-safe state between operations so a jetsam kill / socket close cannot
 walk app-page pointers. `pageAlias` and `scratchAddress` are retained in the
 carrier state for re-arming.
 
+## lara-f2 signed-profile alias fallback
+
+AppleDB has no kernelcache for some unpublished preinstalled builds (for
+example `iPhone19,7 / 24A8428`). Facet adds a narrow fallback using
+[lara-f2](https://github.com/Ping-2o/lara-f2)'s signed profile service:
+
+- `Sources/App/TerminusController.swift` fetches the signed envelope for the
+  running `hw.machine` / `kern.osversion`, verifies its canonical-JSON SHA-256
+  and Ed25519 signature with the lara-f2 public key, and only accepts a
+  `terminus_port` block bound to Terminus `ab98ffe`. When the signed profile's
+  `kernel_uuid` is the empty wildcard used for unpublished alias builds, it
+  looks up same-machine builds with the same `kernel_sha256` in the service
+  index and verifies each candidate's own signed profile. The selected alias
+  must have the same machine, kernel SHA-256 and Terminus layout, and a
+  non-empty kernel UUID.
+- `sources/krw/krw.{h,m}` adds `krw_set_lara_kernelcache_fallback`. Terminus
+  still tries the exact-build download first. If that fails it downloads the
+  alias build's kernelcache with the existing `libgrabkernel2` path, derives
+  the layout from that kernelcache, and requires the result to match the
+  signed profile's `terminus_port.kernel_layout` field by field. A small
+  marker beside the cached file preserves the verified alias policy across
+  later launches without another network request.
+- `sources/kaslr/kaslr_slide.{h,c}` adds
+  `kslide_set_alias_kernelcache_allowed` and
+  `kslide_set_expected_kernelcache_sha256`. The former skips only the
+  running-kernel UUID/version comparison for the signed wildcard alias; the
+  latter requires the decompressed alias kernelcache to match the signed
+  profile's `kernel_sha256`. The kernelcache must still parse, derive the
+  layout, and win the normal KASLR return-address vote.
+
+This fallback never takes a kernel address directly from the profile and
+never bypasses the exact-build path. The alias relationship itself is
+`unverified on-device`, exactly as lara-f2's database states; a failed vote or
+layout mismatch stops before kernel access.
+
 Validation boundary:
 
 - Upstream Terminus `main-latest` Demo reached `READY` and its socket-only
   RemoteCall was validated on the user's `iPhone19,7 / 24A446` in an earlier
   offline-kernelcache run.
+- The public `iPhone19,7 / 24A437` kernelcache decompresses to SHA-256
+  `a67e89ace6bd13ce0b5167dad3128e485323519db8402da8ad2be5757f3ea361`, matching
+  lara-f2's signed `kernel_sha256` for both 24A437 and the 24A8428 alias. Its
+  `com.apple.kernel` UUID is `99771081-F0A2-3AA5-A97F-3A3FCEE987C3` and its
+  kernel version is the `xnu-13432.2.10~2` string reported by the 24A8428
+  device. This validates the alias source, not the unpublished 24A8428 image
+  itself; on-device 24A8428 compatibility is still unverified.
 - Facet's new build has only been host-built in this environment; it has not
   been installed or run on a physical device.

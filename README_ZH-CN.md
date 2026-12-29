@@ -35,7 +35,7 @@
 | 通话录音提示音 | 静音通话录音开始/结束提示音、自动备份与还原 |
 | 快捷指令与控制中心 | 快捷指令动作（清空角标并注销、一键清除全部角标、清除单个应用角标、刷新 SpringBoard）与 iOS 18+ 控制中心小组件 |
 | 刷新 SpringBoard | 内置 NeoSpring 刷新 |
-| 系统文件与字体 | 上游 Terminus ANE/socket 内核读写、精确 kernelcache 布局与 KASLR、系统字体替换与原始备份、材质/UI 预设（颜色矩阵与纯色着色）、明确 Apply → 刷新 SpringBoard 流程、后台安全清理 |
+| 系统文件与字体 | 上游 Terminus ANE/socket 内核读写、精确 kernelcache 布局与 KASLR、未公开预装版本的 lara-f2 签名配置别名回退、系统字体替换与原始备份、材质/UI 预设（颜色矩阵与纯色着色）、明确 Apply → 刷新 SpringBoard 流程、后台安全清理 |
 | SpringBoard RemoteCall | 基于 Terminus 仅 socket 的 RemoteCall：getpid 自检、状态栏时间格式、隐藏图标标签、Dock 列数、桌面网格、倒置、网格多任务、UIKit 调试浮层、性能 HUD |
 | 隐藏 SpringBoard 配置 | 激活系统文件访问后可直接打开 SpringBoard / Preferences / Managed Preferences 下的隐藏 plist，并提供常用隐藏开关 |
 | 诊断与多语言 | 内置运行日志；支持英文、简体中文、繁体中文 |

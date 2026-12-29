@@ -35,6 +35,17 @@ KSLideStatus kslide_resolve(const char *kernelcachePath,
                             void *callbackContext,
                             KSLideResult *result);
 
+// Facet-local hook for a signed lara-f2 alias profile whose kernel_uuid is the
+// explicit wildcard. It skips only the running-kernel UUID/version comparison
+// in kc_is_running; the kernelcache must still parse, derive a layout, and win
+// the KASLR return-address vote. The flag is consumed by kslide_resolve.
+void kslide_set_alias_kernelcache_allowed(int allowed);
+
+// Facet-local: require the decompressed kernelcache to have this hex SHA-256
+// (64 hex characters) before deriving a layout. The value is consumed by the
+// next kslide_resolve call. Pass NULL to clear it.
+void kslide_set_expected_kernelcache_sha256(const char *hex);
+
 const char *kslide_last_reason(void);
 
 #ifdef __cplusplus

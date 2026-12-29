@@ -35,7 +35,7 @@ An iOS customization utility for Wallet card artwork, custom app icons, app badg
 | Call Recording Tones | Silence call recording start/stop disclosure tones, automatic backup & restore |
 | Shortcuts & Control Center | App Intents (Clear Badges & Respring, Clear All App Badges, Clear App Badge for a single app, Refresh SpringBoard) & iOS 18+ Control Center widgets |
 | Refresh SpringBoard | Built-in NeoSpring respring |
-| System Files & Fonts | Upstream Terminus ANE/socket KRW, exact-kernelcache layout/KASLR, system font replacement with original backups, material/UI presets (color-matrix & plain tint), explicit Apply → Refresh flow, background-safe session cleanup |
+| System Files & Fonts | Upstream Terminus ANE/socket KRW, exact-kernelcache layout/KASLR, lara-f2 signed-profile alias fallback for unpublished preinstalled builds, system font replacement with original backups, material/UI presets (color-matrix & plain tint), explicit Apply → Refresh flow, background-safe session cleanup |
 | RemoteCall | Socket-only Terminus SpringBoard RemoteCall: getpid self-test, status bar time format, hide icon labels, dock columns, home grid, upside-down, grid app switcher, debug overlay, performance HUD |
 | Hidden SpringBoard | Open hidden SpringBoard / Preferences / Managed Preferences plists once system file access is active, with quick hidden preference toggles |
 | Diagnostics & Languages | Built-in log viewer; English, Simplified Chinese, Traditional Chinese |

@@ -18,7 +18,9 @@
  * Exit 0 with the slide, 1 if none was found within the time budget.
  */
 #define _DARWIN_C_SOURCE
+#include <CommonCrypto/CommonDigest.h>
 #include <compression.h>
+#include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <mach-o/loader.h>
@@ -79,6 +81,31 @@ static uint64_t KVA_BAND = 0xFFFFFF0000000000ull;
 #define MIN_VOTES   12            /* the vote refuses below this, or under 2x the runner-up */
 
 static volatile int g_stop;
+static int g_alias_kernelcache_requested;
+static int g_alias_kernelcache_active;
+static char g_expected_kc_sha256_requested[65];
+static char g_expected_kc_sha256_active[65];
+
+void kslide_set_alias_kernelcache_allowed(int allowed)
+{
+	g_alias_kernelcache_requested = allowed ? 1 : 0;
+}
+
+void kslide_set_expected_kernelcache_sha256(const char *hex)
+{
+	g_expected_kc_sha256_requested[0] = 0;
+	if (!hex || strlen(hex) != 64)
+		return;
+	for (size_t i = 0; i < 64; i++) {
+		char c = hex[i];
+		if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') ||
+		      (c >= 'A' && c <= 'F')))
+			return;
+		g_expected_kc_sha256_requested[i] =
+			(char)tolower((unsigned char)c);
+	}
+	g_expected_kc_sha256_requested[64] = 0;
+}
 
 static double now(void)
 {
@@ -262,6 +289,11 @@ static int kc_try(const char *path)
  * running kernel's. */
 static int kc_is_running(const char *want_uuid)
 {
+	/* Facet-local: a signed lara-f2 alias profile with an empty kernel_uuid
+	 * explicitly accepts an unknown running UUID. The layout cross-check and
+	 * the KASLR vote below still decide whether the alias is usable. */
+	if (g_alias_kernelcache_active)
+		return 1;
 	if (want_uuid[0])
 		return !strcasecmp(kc_uuid, want_uuid);
 	char ver[256];
@@ -291,6 +323,20 @@ static int kc_load(void)
 	if (kc_try(named)) {
 		fprintf(stderr, "cannot parse the kernelcache at %s\n", named);
 		return -1;
+	}
+	if (g_expected_kc_sha256_active[0]) {
+		unsigned char digest[CC_SHA256_DIGEST_LENGTH];
+		char hex[65];
+		CC_SHA256(kc, (CC_LONG)kc_len, digest);
+		for (int i = 0; i < CC_SHA256_DIGEST_LENGTH; i++)
+			snprintf(hex + i * 2, 3, "%02x", digest[i]);
+		if (strcmp(hex, g_expected_kc_sha256_active) != 0) {
+			fprintf(stderr, "%s carries kernelcache sha256 %s, which does "
+				"not match the signed profile %s\n", named, hex,
+				g_expected_kc_sha256_active);
+			kc_release();
+			return -1;
+		}
 	}
 	if (!kc_is_running(want)) {
 		fprintf(stderr, "%s carries com.apple.kernel %s, which is not the "
@@ -944,6 +990,11 @@ KSLideStatus kslide_resolve(const char *kernelcachePath,
 	memset(&g_result, 0, sizeof g_result);
 	g_trigger_unavailable = 0;
 	kslide_kc_unusable = 0;
+	g_alias_kernelcache_active = g_alias_kernelcache_requested;
+	g_alias_kernelcache_requested = 0;
+	memcpy(g_expected_kc_sha256_active, g_expected_kc_sha256_requested,
+	       sizeof g_expected_kc_sha256_active);
+	g_expected_kc_sha256_requested[0] = 0;
 	g_log_callback = callback;
 	g_log_context = callbackContext;
 	snprintf(g_reason, sizeof g_reason, "%s", "resolver did not complete");
@@ -994,6 +1045,8 @@ KSLideStatus kslide_resolve(const char *kernelcachePath,
 		status = KSLideStatusError;
 	}
 	resolver_release();
+	g_alias_kernelcache_active = 0;
+	g_expected_kc_sha256_active[0] = 0;
 	g_log_callback = NULL;
 	g_log_context = NULL;
 	return status;

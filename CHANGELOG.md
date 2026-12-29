@@ -2,6 +2,12 @@
 
 English | [简体中文](CHANGELOG_ZH-CN.md)
 
+## [Unreleased]
+
+### Added
+
+- **lara-f2 signed-profile alias fallback**: unpublished preinstalled builds that AppleDB has no kernelcache for (for example `iPhone19,7 / 24A8428`) can use lara-f2's Ed25519-signed profile to select a same-kernel public alias build. Terminus still downloads that alias kernelcache and must derive a layout matching the signed `terminus_port` block; the alias relationship remains unverified on-device.
+
 ## [0.4.0] - 2026-12-29
 
 Supports iOS/iPadOS 27.0–27.2.1.
