@@ -46,6 +46,19 @@ jobs:
       - name: Install ldid
         run: brew install ldid
 
+      - name: Debug libgrabkernel2
+        run: |
+          clang -fobjc-arc -DDEBUG -framework Foundation -lz \
+            -I Sources/Terminus/third_party/libgrabkernel2/include \
+            -I Sources/Terminus/third_party/partial/include \
+            scripts/debug-grab.m \
+            Sources/Terminus/third_party/libgrabkernel2/src/appledb.m \
+            Sources/Terminus/third_party/libgrabkernel2/src/grabkernel.m \
+            Sources/Terminus/third_party/libgrabkernel2/src/utils.m \
+            Sources/Terminus/third_party/partial/src/partial.m \
+            -o /tmp/debug-grab
+          /tmp/debug-grab 24A437 || true
+
       - name: Run isolated regression checks
         run: |
           bash scripts/test-status-bar.sh
