@@ -36,12 +36,16 @@ FOUNDATION_EXPORT UIImage *_Nullable FacetCarIconAppIcon(NSString *bundleID);
 FOUNDATION_EXPORT BOOL FacetCarIconCoreUIAvailable(void);
 
 /// 枚举 /var/containers/Bundle/Application 下所有已安装 app（需 KRW 活跃才能读到别的
-/// 容器）。每项为 @{ @"bundleID":, @"name":, @"hasCar": @(BOOL) }。
+/// 容器）。每项为 @{ @"bundleID":, @"name":, @"hasCar": @(BOOL), @"hasLoose": @(BOOL) }。
 FOUNDATION_EXPORT NSArray<NSDictionary *> *FacetCarIconListApps(void);
 
 /// 定位某 bundleID 的 .app 目录（任意 app，不要求有 Assets.car）。找不到返回 nil。
 /// 散装 PNG + Info.plist 改图标方案用它拿 bundle 根目录。
 FOUNDATION_EXPORT NSString *_Nullable FacetAppBundlePath(NSString *bundleID);
+
+/// 列出 App bundle 内由 Info.plist 声明的散装图标 PNG 路径（无 Assets.car 或
+/// Assets.car 内没有图标 rendition 时用于回退替换）。找不到返回空数组。
+FOUNDATION_EXPORT NSArray<NSString *> *FacetCarIconLooseIconPaths(NSString *bundleID);
 
 /// 定位某 bundleID 已安装 app 的主 Assets.car 路径，顺带读出主图标资源名
 /// （Info.plist 的 CFBundleIcons→CFBundlePrimaryIcon→CFBundleIconName，默认 "AppIcon"）。

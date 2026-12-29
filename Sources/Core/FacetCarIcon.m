@@ -131,6 +131,54 @@ UIImage *FacetCarIconAppIcon(NSString *bundleID) {
 
 // MARK: - 枚举已安装 app
 
+static NSArray<NSString *> *LooseIconPathsForApp(NSString *app, NSDictionary *plist) {
+    NSMutableArray<NSString *> *bases = [NSMutableArray array];
+    void (^addBases)(id) = ^(id files) {
+        if (![files isKindOfClass:NSArray.class]) return;
+        for (id item in (NSArray *)files) {
+            if ([item isKindOfClass:NSString.class] && [(NSString *)item length]) {
+                [bases addObject:item];
+            }
+        }
+    };
+    for (NSString *key in @[@"CFBundleIcons", @"CFBundleIcons~ipad"]) {
+        NSDictionary *icons = plist[key];
+        if (![icons isKindOfClass:NSDictionary.class]) continue;
+        NSDictionary *primary = icons[@"CFBundlePrimaryIcon"];
+        if (![primary isKindOfClass:NSDictionary.class]) continue;
+        addBases(primary[@"CFBundleIconFiles"]);
+    }
+    addBases(plist[@"CFBundleIconFiles"]);
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSMutableArray<NSString *> *out = [NSMutableArray array];
+    NSMutableSet<NSString *> *seen = [NSMutableSet set];
+    for (NSString *base in bases) {
+        for (NSString *suffix in @[@"@3x.png", @"@2x.png", @".png",
+                                   @"@3x~ipad.png", @"@2x~ipad.png",
+                                   @"~ipad@2x.png", @"~ipad.png"]) {
+            NSString *path = [app stringByAppendingPathComponent:
+                              [base stringByAppendingString:suffix]];
+            if ([fm fileExistsAtPath:path] && ![seen containsObject:path]) {
+                [seen addObject:path];
+                [out addObject:path];
+            }
+        }
+    }
+    if (out.count == 0) {
+        for (NSString *name in [fm contentsOfDirectoryAtPath:app error:nil]) {
+            NSString *low = name.lowercaseString;
+            if (![low hasSuffix:@".png"]) continue;
+            if (![low hasPrefix:@"appicon"] && ![low hasPrefix:@"icon"]) continue;
+            NSString *path = [app stringByAppendingPathComponent:name];
+            if (![seen containsObject:path]) {
+                [seen addObject:path];
+                [out addObject:path];
+            }
+        }
+    }
+    return out;
+}
+
 NSArray<NSDictionary *> *FacetCarIconListApps(void) {
     NSArray *roots = @[@"/private/var/containers/Bundle/Application",
                        @"/var/containers/Bundle/Application"];
@@ -152,7 +200,9 @@ NSArray<NSDictionary *> *FacetCarIconListApps(void) {
                 if (![name isKindOfClass:NSString.class] || !name.length) name = plist[@"CFBundleName"];
                 if (![name isKindOfClass:NSString.class] || !name.length) name = bid;
                 BOOL hasCar = [fm fileExistsAtPath:[app stringByAppendingPathComponent:@"Assets.car"]];
-                [out addObject:@{ @"bundleID": bid, @"name": name, @"hasCar": @(hasCar) }];
+                BOOL hasLoose = LooseIconPathsForApp(app, plist).count > 0;
+                [out addObject:@{ @"bundleID": bid, @"name": name,
+                                  @"hasCar": @(hasCar), @"hasLoose": @(hasLoose) }];
             }
         }
     }
@@ -184,6 +234,15 @@ NSString *FacetAppBundlePath(NSString *bundleID) {
     }
     CarLog(@"bundle path for %@: not found", bundleID);
     return nil;
+}
+
+NSArray<NSString *> *FacetCarIconLooseIconPaths(NSString *bundleID) {
+    if (!bundleID.length) return @[];
+    NSString *app = FacetAppBundlePath(bundleID);
+    if (!app) return @[];
+    NSDictionary *plist = [NSDictionary dictionaryWithContentsOfFile:
+                           [app stringByAppendingPathComponent:@"Info.plist"]];
+    return LooseIconPathsForApp(app, plist) ?: @[];
 }
 
 // MARK: - 定位 app 的 Assets.car + 图标名

@@ -12,6 +12,7 @@ import SwiftUI
 import PhotosUI
 import UIKit
 import UniformTypeIdentifiers
+import ImageIO
 
 extension Notification.Name {
     static let carIconApplied = Notification.Name("FacetCarIconApplied")
@@ -25,7 +26,7 @@ struct CarIconTool: View {
     @AppStorage("facet.caricon.pendingRespring") private var pendingRespring = false
 
     struct CarApp: Identifiable {
-        let bundleID: String, name: String, hasCar: Bool
+        let bundleID: String, name: String, hasCar: Bool, hasLoose: Bool
         var id: String { bundleID }
     }
     @State private var apps: [CarApp] = []
@@ -111,11 +112,12 @@ struct CarIconTool: View {
                                             .foregroundStyle(.green)
                                     }
                                     if !app.hasCar {
-                                        Text(L("no CAR")).font(.caption2).foregroundStyle(.tertiary)
+                                        Text(app.hasLoose ? L("loose PNG") : L("no CAR"))
+                                            .font(.caption2).foregroundStyle(.tertiary)
                                     }
                                 }
                             }
-                            .disabled(!app.hasCar)
+                            .disabled(!app.hasCar && !app.hasLoose)
                         }
                     }
                 } footer: {
@@ -160,7 +162,8 @@ struct CarIconTool: View {
                 guard let bid = d["bundleID"] as? String else { return nil }
                 return CarApp(bundleID: bid,
                               name: (d["name"] as? String) ?? bid,
-                              hasCar: (d["hasCar"] as? NSNumber)?.boolValue ?? false)
+                              hasCar: (d["hasCar"] as? NSNumber)?.boolValue ?? false,
+                              hasLoose: (d["hasLoose"] as? NSNumber)?.boolValue ?? false)
             }
         }.value
         apps = list
@@ -172,7 +175,7 @@ struct CarIconTool: View {
         importing = true
         feedback = nil
         importProgress = L("Reading icon pack…")
-        let installed = apps.filter { $0.hasCar }
+        let installed = apps.filter { $0.hasCar || $0.hasLoose }
         Task { @MainActor in
             do {
                 let outcome = try await Task.detached(priority: .userInitiated) {
@@ -283,6 +286,8 @@ struct CarIconDetailView: View {
     @State private var feedback: ToolOperationFeedback?
     @State private var iconInfo: [[AnyHashable: Any]]?   // nil = not inspected yet
     @State private var layered = false                   // iOS 26 Liquid Glass layered icon
+    @State private var looseSupported = false
+    @State private var diagnostics = ""
 
     var body: some View {
         List {
@@ -297,10 +302,18 @@ struct CarIconDetailView: View {
             }
 
             if let iconInfo, iconInfo.isEmpty {
-                Section {
-                    Label(L("This app's icon is not inside its Assets.car (likely a loose PNG). Editing the car cannot change it."),
-                          systemImage: "exclamationmark.triangle")
-                        .font(.footnote).foregroundStyle(.orange)
+                if looseSupported {
+                    Section {
+                        Label(L("This app stores its icon as loose PNG files. Facet will replace those files instead of Assets.car."),
+                              systemImage: "photo.on.rectangle")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                } else {
+                    Section {
+                        Label(L("This app's icon is not inside its Assets.car (likely a loose PNG). Editing the car cannot change it."),
+                              systemImage: "exclamationmark.triangle")
+                            .font(.footnote).foregroundStyle(.orange)
+                    }
                 }
             } else if layered {
                 Section {
@@ -316,7 +329,8 @@ struct CarIconDetailView: View {
                 Button { apply() } label: {
                     Label(L("Apply icon"), systemImage: "checkmark.circle")
                 }
-                .disabled(busy || (lightImage == nil && darkImage == nil) || (iconInfo?.isEmpty ?? false))
+                .disabled(busy || (lightImage == nil && darkImage == nil) ||
+                          ((iconInfo?.isEmpty ?? false) && !looseSupported))
             } footer: {
                 Text(L("Set a light and/or dark icon, then tap Apply — it saves to this app without respringing. Change as many apps as you want, then refresh once from the list to reload them all. A backup is saved first; use Restore to revert."))
             }
@@ -335,6 +349,18 @@ struct CarIconDetailView: View {
             if let feedback {
                 Section { ToolFeedbackRow(feedback: feedback) }
             }
+            if !diagnostics.isEmpty {
+                Section {
+                    DisclosureGroup(L("Icon diagnostics")) {
+                        Text(diagnostics)
+                            .font(.caption2.monospaced())
+                            .textSelection(.enabled)
+                        Button(L("Copy diagnostics")) {
+                            UIPasteboard.general.string = diagnostics
+                        }
+                    }
+                }
+            }
         }
         .navigationTitle(appName)
         .navigationBarTitleDisplayMode(.inline)
@@ -346,10 +372,14 @@ struct CarIconDetailView: View {
             if lightImage == nil { lightImage = CarIconApply.loadApplied(bid, dark: false) }
             if darkImage == nil { darkImage = CarIconApply.loadApplied(bid, dark: true) }
             let result = await Task.detached(priority: .userInitiated) {
-                CarIconApply.inspect(bundleID: bid)
+                (info: CarIconApply.inspect(bundleID: bid),
+                 loose: CarIconApply.hasLoose(bundleID: bid),
+                 diagnostics: CarIconApply.diagnostics(bundleID: bid))
             }.value
-            iconInfo = result.icons
-            layered = result.layered
+            iconInfo = result.info.icons
+            layered = result.info.layered
+            looseSupported = result.loose
+            diagnostics = result.diagnostics
         }
         .onChange(of: lightItem) { item in load(item) { lightImage = $0 } }
         .onChange(of: darkItem) { item in load(item) { darkImage = $0 } }
@@ -453,6 +483,14 @@ enum CarIconApply {
     private static func backupURL(_ bundleID: String) -> URL {
         backupDir.appendingPathComponent(bundleID + ".car")
     }
+    private static var looseBackupDir: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("CarIconLooseOriginals", isDirectory: true)
+    }
+    private static func looseBackupURL(_ bundleID: String, _ path: String) -> URL {
+        looseBackupDir.appendingPathComponent(bundleID, isDirectory: true)
+            .appendingPathComponent((path as NSString).lastPathComponent)
+    }
 
     // Persisted copies of the images the user applied, so the detail page can
     // re-show them next launch (otherwise the slots look empty / unchanged).
@@ -500,10 +538,46 @@ enum CarIconApply {
         return (icons, FacetCarIconHasLayeredIcon(car))
     }
 
+    static func hasLoose(bundleID: String) -> Bool {
+        let paths = FacetCarIconLooseIconPaths(bundleID)
+        return !paths.isEmpty
+    }
+
+    static func diagnostics(bundleID: String) -> String {
+        var lines: [String] = ["bundle: \(bundleID)"]
+        if let app = FacetAppBundlePath(bundleID) {
+            lines.append("app: \(app)")
+        }
+        var iconName: NSString?, failure: NSString?
+        if let car = FacetCarIconLocate(bundleID, &iconName, &failure) {
+            lines.append("car: \(car)")
+            lines.append("iconName: \(iconName.map { $0 as String } ?? "-")")
+            let icons = FacetCarIconInspectIcons(car, nil) ?? []
+            lines.append("renditions: \(icons.count)")
+            lines.append("layered: \(FacetCarIconHasLayeredIcon(car))")
+            for (index, info) in icons.prefix(24).enumerated() {
+                lines.append("  [\(index)] \(info)")
+            }
+        } else {
+            lines.append("car: not found (\(failure.map { $0 as String } ?? "-"))")
+        }
+        let loose = FacetCarIconLooseIconPaths(bundleID)
+        lines.append("loose: \(loose.count)")
+        for path in loose.prefix(24) {
+            lines.append("  \(path)")
+        }
+        return lines.joined(separator: "\n")
+    }
+
     static func apply(bundleID: String, light: CGImage?, dark: CGImage?) -> ToolOperationFeedback {
         guard light != nil || dark != nil else { return err(L("No icon selected"), nil) }
         var iconName: NSString?, failure: NSString?
-        guard let car = FacetCarIconLocate(bundleID, &iconName, &failure) else {
+        let car = FacetCarIconLocate(bundleID, &iconName, &failure)
+        let carHasIcons = car.map { !(FacetCarIconInspectIcons($0, nil) ?? []).isEmpty } ?? false
+        if !carHasIcons && hasLoose(bundleID: bundleID) {
+            return applyLoose(bundleID: bundleID, light: light, dark: dark)
+        }
+        guard let car else {
             return err(L("Could not locate the app's Assets.car"), failure)
         }
         if !FileManager.default.fileExists(atPath: backupURL(bundleID).path) {
@@ -542,7 +616,97 @@ enum CarIconApply {
                                      detail: detail)
     }
 
+    private static func targetSize(forImageAt path: String) -> CGSize? {
+        guard let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil),
+              let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let w = props[kCGImagePropertyPixelWidth] as? Int,
+              let h = props[kCGImagePropertyPixelHeight] as? Int,
+              w > 0, h > 0 else { return nil }
+        return CGSize(width: w, height: h)
+    }
+
+    private static func applyLoose(bundleID: String, light: CGImage?, dark: CGImage?) -> ToolOperationFeedback {
+        guard let cg = light ?? dark else { return err(L("No icon selected"), nil) }
+        let paths = FacetCarIconLooseIconPaths(bundleID)
+        guard !paths.isEmpty else {
+            return err(L("Could not locate loose icon PNG files"), nil)
+        }
+        let fm = FileManager.default
+        let backup = looseBackupDir.appendingPathComponent(bundleID, isDirectory: true)
+        try? fm.createDirectory(at: backup, withIntermediateDirectories: true)
+        for path in paths {
+            let dest = looseBackupURL(bundleID, path)
+            if !fm.fileExists(atPath: dest.path),
+               let data = ToolBackendRegistry.shared.readFile(at: path) ?? fm.contents(atPath: path) {
+                try? data.write(to: dest, options: .atomic)
+            }
+        }
+        let source = UIImage(cgImage: cg)
+        var replaced = 0
+        var lastError: String?
+        krw_socket_arm_hold_begin()
+        for path in paths {
+            let data: Data?
+            if let size = targetSize(forImageAt: path) {
+                let format = UIGraphicsImageRendererFormat()
+                format.scale = 1
+                format.opaque = false
+                let renderer = UIGraphicsImageRenderer(size: size, format: format)
+                data = renderer.pngData { _ in
+                    source.draw(in: CGRect(origin: .zero, size: size))
+                }
+            } else {
+                data = source.pngData()
+            }
+            guard let data else {
+                lastError = "render failed"
+                continue
+            }
+            let (err, _) = writeBack(data, to: path)
+            if let err { lastError = err } else { replaced += 1 }
+        }
+        krw_socket_arm_hold_end()
+        guard replaced > 0 else {
+            return err(L("Could not write loose icon PNGs"), lastError as NSString?)
+        }
+        FacetCarIconInvalidateIconCache(bundleID)
+        let detail = "\(L("Replaced loose PNGs")): \(replaced)/\(paths.count)"
+            + (lastError.map { " · \($0)" } ?? "")
+        return ToolOperationFeedback(
+            kind: replaced == paths.count ? .success : .warning,
+            title: replaced == paths.count ? L("Icon applied") : L("Written but not verified on disk"),
+            detail: detail)
+    }
+
+    private static func restoreLoose(bundleID: String) -> ToolOperationFeedback? {
+        let dir = looseBackupDir.appendingPathComponent(bundleID, isDirectory: true)
+        guard let files = try? FileManager.default.contentsOfDirectory(atPath: dir.path),
+              !files.isEmpty else { return nil }
+        let paths = FacetCarIconLooseIconPaths(bundleID)
+        var restored = 0
+        var lastError: String?
+        krw_socket_arm_hold_begin()
+        for path in paths {
+            let backup = dir.appendingPathComponent((path as NSString).lastPathComponent)
+            guard let data = FileManager.default.contents(atPath: backup.path) else { continue }
+            let (err, _) = writeBack(data, to: path)
+            if let err { lastError = err } else { restored += 1 }
+        }
+        krw_socket_arm_hold_end()
+        try? FileManager.default.removeItem(at: dir)
+        FacetCarIconInvalidateIconCache(bundleID)
+        clearApplied(bundleID)
+        guard restored > 0 else {
+            return err(L("Could not write loose icon PNGs back"), lastError as NSString?)
+        }
+        return ToolOperationFeedback(
+            kind: .success,
+            title: L("Original icon restored"),
+            detail: "\(L("Restored loose PNGs")): \(restored)")
+    }
+
     static func restore(bundleID: String) -> ToolOperationFeedback {
+        if let loose = restoreLoose(bundleID: bundleID) { return loose }
         guard let data = try? Data(contentsOf: backupURL(bundleID)) else {
             return ToolOperationFeedback(kind: .warning, title: L("No backup to restore"))
         }
@@ -808,7 +972,9 @@ enum CarIconPackReader {
                     continue
                 }
                 let name = app.name.isEmpty ? app.bundleID : app.name
-                let layered = CarIconApply.inspect(bundleID: app.bundleID).layered
+                let layered = app.hasCar
+                    ? CarIconApply.inspect(bundleID: app.bundleID).layered
+                    : false
                 selected[app.bundleID] = (
                     CarIconPackItem(bundleID: app.bundleID, name: name,
                                     image: image, layered: layered),

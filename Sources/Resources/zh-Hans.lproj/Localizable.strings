@@ -291,6 +291,15 @@
 "No installed apps with an Assets.car were found." = "未找到图标位于 Assets.car 的已安装应用。";
 "Import icon pack" = "导入图标包";
 "Icon modified" = "已修改";
+"loose PNG" = "散装 PNG";
+"This app stores its icon as loose PNG files. Facet will replace those files instead of Assets.car." = "该 App 的图标是散装 PNG 文件，将改为替换这些 PNG，而不是 Assets.car。";
+"Icon diagnostics" = "图标诊断";
+"Copy diagnostics" = "复制诊断信息";
+"Replaced loose PNGs" = "已替换散装 PNG";
+"Restored loose PNGs" = "已恢复散装 PNG";
+"Could not locate loose icon PNG files" = "找不到散装图标 PNG 文件";
+"Could not write loose icon PNGs" = "无法写入散装图标 PNG";
+"Could not write loose icon PNGs back" = "无法恢复散装图标 PNG";
 "Not verified: %@" = "未验证：%@";
 "Layered icons may not change: %@" = "分层图标可能未变化：%@";
 "%d layered icons may not fully change." = "%d 个分层图标可能不会完全生效。";
