@@ -290,6 +290,10 @@
 "Applied %d icons" = "已应用 %d 个图标";
 "No installed apps with an Assets.car were found." = "未找到图标位于 Assets.car 的已安装应用。";
 "Import icon pack" = "导入图标包";
+"Not verified: %@" = "未验证：%@";
+"Layered icons may not change: %@" = "分层图标可能未变化：%@";
+"%d layered icons may not fully change." = "%d 个分层图标可能不会完全生效。";
+"Layered icon; may not fully change" = "分层图标，可能不会完全生效";
 "Select PNGs named by Bundle ID, for example com.apple.Maps.png. Review titles before applying." = "可多选 PNG，文件名使用 Bundle ID，例如 com.apple.Maps.png。应用前可修改名称、左滑移除。";
 "Select a preset or reset an item, then tap Apply." = "选择预设或还原单项后，点右上角「应用」。";
 "Status bar presets" = "状态栏预设";

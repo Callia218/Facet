@@ -193,39 +193,60 @@ struct CarIconTool: View {
         feedback = nil
         Task { @MainActor in
             let outcome = await Task.detached(priority: .userInitiated) {
-                () -> (applied: Int, failed: [String]) in
+                () -> (applied: Int, warnings: [String], failed: [String],
+                       layered: [String]) in
                 var applied = 0
+                var warnings: [String] = []
                 var failed: [String] = []
+                var layered: [String] = []
                 for item in items {
                     guard let cg = item.image.cgImage else {
-                        failed.append(item.bundleID)
+                        failed.append(item.name)
                         continue
                     }
                     let result = CarIconApply.apply(bundleID: item.bundleID,
                                                     light: cg, dark: nil)
-                    if result.kind == .success || result.kind == .warning {
+                    if result.kind == .success {
                         CarIconApply.saveApplied(item.bundleID,
                                                  light: item.image, dark: nil)
                         applied += 1
+                        if item.layered {
+                            layered.append(item.name)
+                        }
+                    } else if result.kind == .warning {
+                        CarIconApply.saveApplied(item.bundleID,
+                                                 light: item.image, dark: nil)
+                        warnings.append(item.name)
                     } else {
-                        failed.append(item.bundleID)
+                        failed.append(item.name)
                     }
                 }
-                return (applied, failed)
+                return (applied, warnings, failed, layered)
             }.value
             importing = false
             importProgress = ""
             if outcome.applied > 0 {
                 pendingRespring = true
             }
-            let detail: String
-            if outcome.failed.isEmpty {
-                detail = L("Go back and tap “Refresh Home Screen” to reload all changed icons with one respring.")
-            } else {
-                detail = L("Failed: ") + outcome.failed.joined(separator: ", ")
+            var parts: [String] = []
+            if !outcome.failed.isEmpty {
+                parts.append(L("Failed: ") + outcome.failed.joined(separator: ", "))
             }
+            if !outcome.warnings.isEmpty {
+                parts.append(String(format: L("Not verified: %@"),
+                                    outcome.warnings.joined(separator: ", ")))
+            }
+            if !outcome.layered.isEmpty {
+                parts.append(String(format: L("Layered icons may not change: %@"),
+                                    outcome.layered.joined(separator: ", ")))
+            }
+            let detail = parts.isEmpty
+                ? L("Go back and tap “Refresh Home Screen” to reload all changed icons with one respring.")
+                : parts.joined(separator: "\n")
+            let allOK = outcome.failed.isEmpty && outcome.warnings.isEmpty &&
+                outcome.layered.isEmpty && outcome.applied == items.count
             feedback = ToolOperationFeedback(
-                kind: outcome.failed.isEmpty && outcome.applied == items.count ? .success : .warning,
+                kind: allOK ? .success : .warning,
                 title: String(format: L("Applied %d icons"), outcome.applied),
                 detail: detail)
         }
@@ -671,6 +692,7 @@ struct CarIconPackItem: Identifiable {
     let bundleID: String
     let name: String
     let image: UIImage
+    let layered: Bool
     var id: String { bundleID }
 }
 
@@ -745,9 +767,10 @@ enum CarIconPackReader {
                     continue
                 }
                 let name = app.name.isEmpty ? app.bundleID : app.name
+                let layered = CarIconApply.inspect(bundleID: app.bundleID).layered
                 selected[app.bundleID] = (
                     CarIconPackItem(bundleID: app.bundleID, name: name,
-                                    image: image),
+                                    image: image, layered: layered),
                     scale)
             } catch {
                 continue
@@ -781,6 +804,13 @@ struct CarIconPackImportView: View {
                                 items.count, ignored))
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                    let layeredCount = items.filter { $0.layered }.count
+                    if layeredCount > 0 {
+                        Text(String(format: L("%d layered icons may not fully change."),
+                                    layeredCount))
+                            .font(.footnote)
+                            .foregroundStyle(.orange)
+                    }
                 }
                 ForEach(items) { item in
                     HStack(spacing: 12) {
@@ -795,6 +825,11 @@ struct CarIconPackImportView: View {
                                 .font(.caption.monospaced())
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
+                            if item.layered {
+                                Text(L("Layered icon; may not fully change"))
+                                    .font(.caption2)
+                                    .foregroundStyle(.orange)
+                            }
                         }
                     }
                 }
