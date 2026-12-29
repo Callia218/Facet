@@ -3,9 +3,6 @@
 import SwiftUI
 import ImageIO
 import UniformTypeIdentifiers
-#if canImport(ZIPFoundation)
-import ZIPFoundation
-#endif
 
 struct IconImport: Identifiable {
     let id: String
