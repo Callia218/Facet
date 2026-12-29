@@ -434,8 +434,8 @@ private final class LaraProfileFallbackResolver {
 
     private static let session: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = 15
-        configuration.timeoutIntervalForResource = 30
+        configuration.timeoutIntervalForRequest = 8
+        configuration.timeoutIntervalForResource = 15
         configuration.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         configuration.urlCache = nil
         return URLSession(configuration: configuration)
@@ -698,7 +698,7 @@ private final class LaraProfileFallbackResolver {
             semaphore.signal()
         }
         task.resume()
-        if semaphore.wait(timeout: .now() + 35) == .timedOut {
+        if semaphore.wait(timeout: .now() + 20) == .timedOut {
             task.cancel()
             throw LaraProfileError.unsupported(
                 "timed out fetching \(url.absoluteString)")
