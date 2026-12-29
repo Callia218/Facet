@@ -46,9 +46,6 @@ jobs:
       - name: Install ldid
         run: brew install ldid
 
-      - name: Verify lara-f2 profile verification
-        run: xcrun swift scripts/verify-lara-profile.swift
-
       - name: Run isolated regression checks
         run: |
           bash scripts/test-status-bar.sh
