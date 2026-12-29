@@ -341,9 +341,6 @@ final class TerminusController: ObservableObject {
         } catch {
             return (false, error.localizedDescription)
         }
-        // A manually imported file is treated as the exact kernelcache; drop a
-        // stale lara-f2 alias marker so the normal UUID/version check applies.
-        try? FileManager.default.removeItem(atPath: dest.path + ".lara-alias.plist")
         append("KASLR manual kernelcache imported: \(dest.lastPathComponent) (\(data.count) bytes)")
         return (true, String(format: L("Imported kernelcache for %@ / %@. Initialize kernel read/write to use it."), machine, build))
     }
