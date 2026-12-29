@@ -13,6 +13,10 @@ import PhotosUI
 import UIKit
 import UniformTypeIdentifiers
 
+extension Notification.Name {
+    static let carIconApplied = Notification.Name("FacetCarIconApplied")
+}
+
 struct CarIconTool: View {
     @ObservedObject private var krwAccess = KRWAccessManager.shared
     @EnvironmentObject private var model: AppModel
@@ -34,6 +38,7 @@ struct CarIconTool: View {
     @State private var packIgnored = 0
     @State private var showPackSheet = false
     @State private var feedback: ToolOperationFeedback?
+    @State private var appliedIDs: Set<String> = []
 
     private var filteredApps: [CarApp] {
         let q = search.trimmingCharacters(in: .whitespaces).lowercased()
@@ -100,6 +105,11 @@ struct CarIconTool: View {
                                             .foregroundStyle(.secondary).lineLimit(1)
                                     }
                                     Spacer()
+                                    if appliedIDs.contains(app.bundleID) {
+                                        Label(L("Icon modified"), systemImage: "checkmark.circle.fill")
+                                            .font(.caption2)
+                                            .foregroundStyle(.green)
+                                    }
                                     if !app.hasCar {
                                         Text(L("no CAR")).font(.caption2).foregroundStyle(.tertiary)
                                     }
@@ -131,6 +141,12 @@ struct CarIconTool: View {
                     showPackSheet = false
                     applyPack(selected)
                 }
+            }
+            .onAppear {
+                appliedIDs = CarIconApply.appliedBundleIDs()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .carIconApplied)) { _ in
+                appliedIDs = CarIconApply.appliedBundleIDs()
             }
         }
         .navigationTitle(L("Modify App Icon"))
@@ -214,8 +230,6 @@ struct CarIconTool: View {
                             layered.append(item.name)
                         }
                     } else if result.kind == .warning {
-                        CarIconApply.saveApplied(item.bundleID,
-                                                 light: item.image, dark: nil)
                         warnings.append(item.name)
                     } else {
                         failed.append(item.name)
@@ -453,6 +467,17 @@ enum CarIconApply {
         try? FileManager.default.createDirectory(at: appliedDir, withIntermediateDirectories: true)
         if let light, let d = light.pngData() { try? d.write(to: appliedURL(bundleID, dark: false), options: .atomic) }
         if let dark, let d = dark.pngData() { try? d.write(to: appliedURL(bundleID, dark: true), options: .atomic) }
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: .carIconApplied, object: bundleID)
+        }
+    }
+    static func appliedBundleIDs() -> Set<String> {
+        guard let files = try? FileManager.default.contentsOfDirectory(atPath: appliedDir.path) else { return [] }
+        var ids = Set<String>()
+        for file in files where file.hasSuffix(".light.png") {
+            ids.insert(String(file.dropLast(".light.png".count)))
+        }
+        return ids
     }
     static func loadApplied(_ bundleID: String, dark: Bool) -> UIImage? {
         guard let d = try? Data(contentsOf: appliedURL(bundleID, dark: dark)) else { return nil }
@@ -461,6 +486,9 @@ enum CarIconApply {
     private static func clearApplied(_ bundleID: String) {
         try? FileManager.default.removeItem(at: appliedURL(bundleID, dark: false))
         try? FileManager.default.removeItem(at: appliedURL(bundleID, dark: true))
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: .carIconApplied, object: bundleID)
+        }
     }
 
     /// Reports the app's AppIcon renditions inside its Assets.car (empty = icon is
@@ -670,9 +698,22 @@ struct CarAppIcon: View {
             }
         }
         .task(id: bundleID) {
-            let img = await CarIconLoader.shared.icon(bundleID)
-            if !Task.isCancelled { image = img }
+            await reload()
         }
+        .onReceive(NotificationCenter.default.publisher(for: .carIconApplied)) { note in
+            if let bid = note.object as? String, bid == bundleID {
+                Task { await reload() }
+            }
+        }
+    }
+
+    private func reload() async {
+        if let applied = CarIconApply.loadApplied(bundleID, dark: false) {
+            if !Task.isCancelled { image = applied }
+            return
+        }
+        let img = await CarIconLoader.shared.icon(bundleID)
+        if !Task.isCancelled { image = img }
     }
 }
 

@@ -6,7 +6,7 @@ English | [简体中文](CHANGELOG_ZH-CN.md)
 
 ### Added
 
-- **Icon pack import**: Modify App Icon (real Assets.car icons) and Custom App Icons can import a SnowBoard/Anemone-style `.zip` containing `IconBundles/<Bundle ID>.png`; entries are matched to installed apps and applied in one batch instead of picking each PNG separately. For Modify App Icon the pack icon is written to the light appearance by default.
+- **Icon pack import**: Modify App Icon (real Assets.car icons) and Custom App Icons can import a SnowBoard/Anemone-style `.zip` containing `IconBundles/<Bundle ID>.png`; entries are matched to installed apps and applied in one batch instead of picking each PNG separately. For Modify App Icon the pack icon is written to the light appearance by default; the app list previews the saved light icon and marks modified apps.
 
 ## [0.4.4] - 2026-12-29
 

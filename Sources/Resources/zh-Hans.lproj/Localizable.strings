@@ -290,6 +290,7 @@
 "Applied %d icons" = "已应用 %d 个图标";
 "No installed apps with an Assets.car were found." = "未找到图标位于 Assets.car 的已安装应用。";
 "Import icon pack" = "导入图标包";
+"Icon modified" = "已修改";
 "Not verified: %@" = "未验证：%@";
 "Layered icons may not change: %@" = "分层图标可能未变化：%@";
 "%d layered icons may not fully change." = "%d 个分层图标可能不会完全生效。";
