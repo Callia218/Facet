@@ -4,13 +4,12 @@
 //  微信输入法（WeType）键盘皮肤：原地覆盖 wxkb_plugin.appex 内已有的
 //  style.ini 配色、图标 PNG，或整包（.zip）导入。
 //
-//  安全边界（见 KRWAccessManager.writeDirectly 的 fileglob 回退路径）：
-//   • 只覆盖「已存在」的文件，绝不在 appex 里新建文件（mode 无法回写）。
-//   • 替换字节必须 ≤ 原文件大小；小了由后端补字节（PNG 补 NUL 无害，
-//     ini 由本 store 先补成等长以避免 NUL 混进文本）。
-//   • 写入走 ToolBackendRegistry（KRW FWRITE-bit 路线），不改 owner/mode，
-//     没有 ownership 类 brick 风险，也无需权限回写。
-//   • 每次改动前先把原始字节备份到应用沙盒（sha256 + fsync），失败逆序回滚。
+//  安全边界：
+//   • 已有文件原地覆盖；皮肤包中新增的 PNG/INI 资源会新建，并在恢复时删除。
+//   • 新建/删除前临时把 appex 目录 chown 给当前用户，完成后恢复原 owner；
+//     只导入 PNG/INI，忽略 .bin/.js/.plist/.gif 等插件代码/数据文件。
+//   • 写入走 ToolBackendRegistry / KRW FWRITE-bit 或 createOrWrite；每次改动前
+//     备份原始字节或创建记录，失败逆序回滚。
 //
 
 import Foundation
@@ -71,11 +70,12 @@ struct WeTypeSkinFile: Identifiable {
     var id: String { path }
 }
 
-/// A single planned byte change (overwrite in place).
+/// A single planned byte change (overwrite in place or create a new file).
 private struct WeTypeChange {
     let path: String
     let before: Data
     let after: Data
+    let beforeExisted: Bool
 }
 
 /// The parsed subset of `style.ini` the color editor exposes. Every field keeps
@@ -102,7 +102,7 @@ final class WeTypeSkinStore {
     ]
     private static let maxFileBytes = 4 * 1_048_576
     private static let maxTotalBytes = 48 * 1_048_576
-    private static let maxPackageEntries = 400
+    private static let maxPackageEntries = 2000
     private static let pngSignature = Data([137, 80, 78, 71, 13, 10, 26, 10])
 
     /// Icons a theme commonly replaces. Package import also accepts any other
@@ -375,7 +375,7 @@ final class WeTypeSkinStore {
         // difference in place anyway.
         let after = Data(ini.serialized().utf8)
         try backupOriginals([(stylePath, before)])
-        try transact([WeTypeChange(path: stylePath, before: before, after: after)], log: log)
+        try transact([WeTypeChange(path: stylePath, before: before, after: after, beforeExisted: true)], log: log)
         return 1
     }
 
@@ -393,16 +393,16 @@ final class WeTypeSkinStore {
         }
         // Any size is fine: writeExact resizes in place via apfs chown.
         try backupOriginals([(targetPath, before)])
-        try transact([WeTypeChange(path: targetPath, before: before, after: pngData)], log: log)
+        try transact([WeTypeChange(path: targetPath, before: before, after: pngData, beforeExisted: true)], log: log)
         return 1
     }
 
     // MARK: Apply — package (.zip)
 
-    /// Imports a theme archive: every entry whose basename matches an existing
-    /// plug-in file (icon PNG or a known ini) is overwritten in place. Entries
-    /// with no stock counterpart, or larger than their target, are skipped and
-    /// reported. Nothing is created.
+    /// Imports a theme archive: every acceptable entry (PNG/INI) overwrites an
+    /// existing plug-in file or is created as a new skin asset. Other files in
+    /// the archive (scripts, dictionaries, stickers) are ignored. Created files
+    /// are recorded so Restore deletes them.
     @discardableResult
     func importPackage(at archiveURL: URL, log: (String) -> Void = { _ in }) throws -> (applied: Int, skipped: [String]) {
         operationLock.lock(); defer { operationLock.unlock() }
@@ -412,30 +412,69 @@ final class WeTypeSkinStore {
         let entries = try Self.readArchiveEntries(archiveURL)
         var changes: [WeTypeChange] = []
         var backups: [(String, Data)] = []
+        var created: [String] = []
         var skipped: [String] = []
         var total = 0
         for (name, payload) in entries {
             let base = (name as NSString).lastPathComponent
-            guard Self.isAcceptableEntryName(base) else { skipped.append(base + ": " + L("unsupported file")); continue }
-            let targetPath = dir + "/" + base
-            guard let before = backend.readFile(at: targetPath) ?? FileManager.default.contents(atPath: targetPath) else {
-                skipped.append(base + ": " + L("no matching file in the plug-in")); continue
+            guard Self.isAcceptableEntryName(base) else {
+                skipped.append(base + ": " + L("unsupported file"))
+                continue
             }
+            let targetPath = dir + "/" + base
+            let before = backend.readFile(at: targetPath) ?? FileManager.default.contents(atPath: targetPath)
             if base.hasSuffix(".png") {
                 do { _ = try Self.validatePNG(payload, name: base) }
                 catch { skipped.append(base + ": " + L("invalid PNG")); continue }
             }
-            // Any size is fine: writeExact grows/shrinks the file in place via
-            // apfs chown when it differs from the original.
+            // Any size is fine: writeExact grows/shrinks existing files in place
+            // and creates new skin assets when the plug-in does not have them.
             total += payload.count
             guard total <= Self.maxTotalBytes else { throw WeTypeSkinError.package(L("archive too large")) }
-            backups.append((targetPath, before))
-            changes.append(WeTypeChange(path: targetPath, before: before, after: payload))
+            if let before {
+                backups.append((targetPath, before))
+                changes.append(WeTypeChange(path: targetPath, before: before,
+                                            after: payload, beforeExisted: true))
+            } else {
+                created.append(targetPath)
+                changes.append(WeTypeChange(path: targetPath, before: Data(),
+                                            after: payload, beforeExisted: false))
+            }
+        }
+        // Some community skins reference older stock image names that no longer
+        // exist in WeType 4.0.4, while the equivalent image is shipped under a
+        // different name in the skin or in the current plug-in. Alias it to the
+        // name the INI expects instead of dropping the reference.
+        var entriesByBase: [String: Data] = [:]
+        for (name, payload) in entries {
+            entriesByBase[(name as NSString).lastPathComponent] = payload
+        }
+        let refs = Self.imageReferences(in: entries)
+        for (alias, source) in Self.skinAliases where refs.contains(alias) {
+            let aliasFile = alias + ".png"
+            let targetPath = dir + "/" + aliasFile
+            if entriesByBase[aliasFile] != nil || Self.regularFileSize(targetPath) != nil {
+                continue
+            }
+            let sourceFile = source + ".png"
+            let data = entriesByBase[sourceFile]
+                ?? backend.readFile(at: dir + "/" + sourceFile)
+                ?? FileManager.default.contents(atPath: dir + "/" + sourceFile)
+            guard let data else { continue }
+            total += data.count
+            guard total <= Self.maxTotalBytes else {
+                throw WeTypeSkinError.package(L("archive too large"))
+            }
+            created.append(targetPath)
+            changes.append(WeTypeChange(path: targetPath, before: Data(),
+                                        after: data, beforeExisted: false))
+            entriesByBase[aliasFile] = data
         }
         guard !changes.isEmpty else {
             throw WeTypeSkinError.package(L("No file in the archive matches a plug-in file."))
         }
         try backupOriginals(backups)
+        try backupCreated(created)
         try transact(changes, log: log)
         return (changes.count, skipped)
     }
@@ -448,33 +487,43 @@ final class WeTypeSkinStore {
         guard backend.isSystemWriteAvailable else { throw WeTypeSkinError.inactive }
         guard let backup = try loadBackup() else { throw WeTypeSkinError.noBackup }
         var changes: [WeTypeChange] = []
+        var removed = 0
         for record in backup.records {
+            if record.existed == false {
+                if FileManager.default.fileExists(atPath: record.path) {
+                    let result = Self.deleteFile(record.path)
+                    guard result.ok else {
+                        throw WeTypeSkinError.write(path: record.path, cause: result.message)
+                    }
+                    removed += 1
+                    log(record.path)
+                }
+                continue
+            }
             guard let current = backend.readFile(at: record.path) ?? FileManager.default.contents(atPath: record.path) else {
                 continue // file no longer present; skip rather than recreate
             }
             if current == record.bytes { continue }
-            changes.append(WeTypeChange(path: record.path, before: current, after: record.bytes))
+            changes.append(WeTypeChange(path: record.path, before: current,
+                                        after: record.bytes, beforeExisted: true))
         }
-        guard !changes.isEmpty else { return 0 }
-        try transact(changes, log: log)
-        return changes.count
+        if !changes.isEmpty {
+            try transact(changes, log: log)
+        }
+        return changes.count + removed
     }
 
     // MARK: Backup store
 
     private struct Backup: Codable { let version: Int; let records: [Original] }
-    private struct Original: Codable { let path: String; let bytes: Data; let sha256: String }
+    private struct Original: Codable {
+        let path: String
+        let bytes: Data
+        let sha256: String
+        let existed: Bool?
+    }
 
-    /// Records the pristine bytes for every target the FIRST time it is themed.
-    /// Never overwrites an existing record, so repeated applies keep the true
-    /// original for restore. fsync'd before any system write occurs.
-    private func backupOriginals(_ targets: [(String, Data)]) throws {
-        var records = (try loadBackup())?.records ?? []
-        var byPath = Dictionary(uniqueKeysWithValues: records.map { ($0.path, $0) })
-        for (path, bytes) in targets where byPath[path] == nil {
-            let record = Original(path: path, bytes: bytes, sha256: Self.hash(bytes))
-            records.append(record); byPath[path] = record
-        }
+    private func saveBackup(_ records: [Original]) throws {
         let backup = Backup(version: 1, records: records.sorted { $0.path < $1.path })
         let encoder = PropertyListEncoder(); encoder.outputFormat = .binary
         do {
@@ -491,12 +540,39 @@ final class WeTypeSkinStore {
         } catch { throw WeTypeSkinError.backup(error.localizedDescription) }
     }
 
+    /// Records the pristine bytes for every target the FIRST time it is themed.
+    /// Never overwrites an existing record, so repeated applies keep the true
+    /// original for restore. fsync'd before any system write occurs.
+    private func backupOriginals(_ targets: [(String, Data)]) throws {
+        var records = (try loadBackup())?.records ?? []
+        var byPath = Dictionary(uniqueKeysWithValues: records.map { ($0.path, $0) })
+        for (path, bytes) in targets where byPath[path] == nil {
+            let record = Original(path: path, bytes: bytes,
+                                  sha256: Self.hash(bytes), existed: true)
+            records.append(record); byPath[path] = record
+        }
+        try saveBackup(records)
+    }
+
+    /// Records newly created skin files so Restore can delete them.
+    private func backupCreated(_ paths: [String]) throws {
+        guard !paths.isEmpty else { return }
+        var records = (try loadBackup())?.records ?? []
+        var byPath = Dictionary(uniqueKeysWithValues: records.map { ($0.path, $0) })
+        for path in paths where byPath[path] == nil {
+            let record = Original(path: path, bytes: Data(), sha256: "", existed: false)
+            records.append(record); byPath[path] = record
+        }
+        try saveBackup(records)
+    }
+
     private func loadBackup() throws -> Backup? {
         guard hasBackup else { return nil }
         do {
             let bytes = try Data(contentsOf: backupURL)
             let backup = try PropertyListDecoder().decode(Backup.self, from: bytes)
-            for record in backup.records where Self.hash(record.bytes) != record.sha256 {
+            for record in backup.records where (record.existed ?? true) &&
+                Self.hash(record.bytes) != record.sha256 {
                 throw WeTypeSkinError.backup(record.path)
             }
             return backup
@@ -528,7 +604,12 @@ final class WeTypeSkinStore {
         } catch {
             var failures: [String] = []
             for change in done.reversed() {
-                let r = writeExact(change.before, to: change.path)
+                let r: ToolOperationResult
+                if change.beforeExisted {
+                    r = writeExact(change.before, to: change.path)
+                } else {
+                    r = Self.deleteFile(change.path)
+                }
                 if !r.ok { failures.append(change.path + ": " + r.message) }
             }
             let cause = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
@@ -537,12 +618,16 @@ final class WeTypeSkinStore {
     }
 
     /// Writes `data` so the file ends up EXACTLY `data.count` bytes.
+    ///  • file does not exist → create it (new skin assets).
     ///  • size already matches → fast FWRITE-bit path (no ownership change).
     ///  • size differs (grow or shrink) → the FWRITE path cannot ftruncate a
     ///    root-owned file, so chown the inode to us (apfs_own), open O_TRUNC and
     ///    write any size, then chown back. Leaving it ours on a restore failure
     ///    is read-safe for the keyboard extension (world-readable either way).
     private func writeExact(_ data: Data, to path: String) -> ToolOperationResult {
+        if Self.regularFileSize(path) == nil {
+            return Self.createFile(data, to: path)
+        }
         let current = Self.regularFileSize(path)
         if current == data.count {
             return backend.stageOrWrite(data: data, targetPath: path, label: "wetype-skin")
@@ -581,6 +666,43 @@ final class WeTypeSkinStore {
                   : ToolOperationResult(ok: false, message: werr.isEmpty ? "write failed" : werr)
     }
 
+    /// Temporarily makes the parent directory writable by the current user so a
+    /// new skin asset can be created or removed in the root-owned plug-in folder.
+    private static func withWritableDirectory<T>(_ path: String, _ body: () -> T) -> T {
+        let dir = (path as NSString).deletingLastPathComponent
+        var uid: uid_t = 0, gid: gid_t = 0, mode: UInt16 = 0
+        var fail: NSString?
+        let haveOwner = FacetKRWFileOwnRead(dir, &uid, &gid, &mode, &fail) == 0
+        if haveOwner {
+            _ = FacetKRWFileOwnPath(dir, getuid(), getgid(), &fail)
+        }
+        defer {
+            if haveOwner {
+                _ = FacetKRWFileOwnPath(dir, uid, gid, &fail)
+            }
+        }
+        return body()
+    }
+
+    private static func createFile(_ data: Data, to path: String) -> ToolOperationResult {
+        withWritableDirectory(path) {
+            KRWSystemToolBackend.createOrWrite(data, to: path)
+        }
+    }
+
+    private static func deleteFile(_ path: String) -> ToolOperationResult {
+        if !FileManager.default.fileExists(atPath: path) {
+            return ToolOperationResult(ok: true, message: "\(path): already absent")
+        }
+        return withWritableDirectory(path) {
+            if unlink(path) == 0 {
+                return ToolOperationResult(ok: true, message: "\(path): removed")
+            }
+            return ToolOperationResult(ok: false,
+                message: "\(path): unlink errno \(errno) (\(String(cString: strerror(errno))))")
+        }
+    }
+
     /// Exact-equality readback (no padding is used any more).
     private func verifyWritten(_ change: WeTypeChange) -> Bool {
         let now = backend.readFile(at: change.path) ?? FileManager.default.contents(atPath: change.path)
@@ -605,6 +727,53 @@ final class WeTypeSkinStore {
         if base.hasSuffix("@2x.png") || base.hasSuffix("@3x.png") || base.hasSuffix(".png") { return true }
         if base.hasSuffix(".ini") { return true }
         return false
+    }
+
+    /// Old skin image names mapped to the equivalent current plug-in/skin asset.
+    private static let skinAliases: [(alias: String, source: String)] = [
+        ("26@3x", "keyboard2_t26_nor@3x"),
+        ("ui@3x", "keyboard2_t26_sel@3x"),
+        ("空格ui@3x", "keyboard2_t26_sel@3x"),
+        ("删除ui@3x", "keyboard2_t26_sel@3x"),
+        ("26回车@3x", "26返回@3x"),
+        ("26回车暗黑@3x", "26返回暗黑@3x"),
+        ("26中英文@3x", "中英文@3x"),
+        ("26中英文暗黑@3x", "中英文@3x"),
+        ("26数字@3x", "数字@3x"),
+        ("26数字暗黑@3x", "暗黑数字@3x"),
+        ("26表情@3x", "表情@3x"),
+        ("26表情暗黑@3x", "暗黑表情@3x"),
+        ("26键符号@3x", "26符号@3x"),
+        ("26键符号暗黑@3x", "26符号暗黑@3x"),
+        ("九键返@3x", "九键返回@3x"),
+        ("隐藏九键返回@3x", "九键返回@3x"),
+        ("26123@3x", "九键123@3x"),
+        ("26123暗黑@3x", "九键123暗黑@3x"),
+        ("26点@3x", "九键点@3x"),
+        ("26点暗黑@3x", "九键点暗黑@3x"),
+    ]
+
+    private static func imageReferences(in entries: [(String, Data)]) -> Set<String> {
+        var refs = Set<String>()
+        let keys: Set<String> = ["IMG", "HLIMG", "BGIMG", "HOVERIMG", "ICON", "IMAGE"]
+        let separators = CharacterSet(charactersIn: ",=[]'\" \t")
+        for (name, payload) in entries where name.lowercased().hasSuffix(".ini") {
+            guard let text = String(data: payload, encoding: .utf8) else { continue }
+            for rawLine in text.components(separatedBy: .newlines) {
+                let line = rawLine.trimmingCharacters(in: .whitespaces)
+                guard let eq = line.firstIndex(of: "=") else { continue }
+                let key = String(line[..<eq]).trimmingCharacters(in: .whitespaces).uppercased()
+                guard keys.contains(key) else { continue }
+                let value = String(line[line.index(after: eq)...])
+                for rawToken in value.components(separatedBy: separators) {
+                    var token = rawToken.trimmingCharacters(in: .whitespaces)
+                    if token.isEmpty || token.hasPrefix("#") || token == "~" { continue }
+                    if token.hasSuffix(".png") { token.removeLast(4) }
+                    refs.insert(token)
+                }
+            }
+        }
+        return refs
     }
 
     @discardableResult
@@ -642,9 +811,9 @@ final class WeTypeSkinStore {
         }
         var out: [(String, Data)] = []
         var index = 0
+        var accepted = 0
         for entry in archive {
             defer { index += 1 }
-            guard index < maxPackageEntries else { throw WeTypeSkinError.package(L("archive too large")) }
             guard entry.type == .file else { continue }
             var name = entry.path
             if name.unicodeScalars.contains("\u{FFFD}"), let g = gbkNames, index < g.count,
@@ -652,6 +821,12 @@ final class WeTypeSkinStore {
                 name = g[index]
             }
             if (name as NSString).pathComponents.contains("..") { continue }
+            let base = (name as NSString).lastPathComponent
+            guard isAcceptableEntryName(base) else { continue }
+            guard accepted < maxPackageEntries else {
+                throw WeTypeSkinError.package(L("archive too large"))
+            }
+            accepted += 1
             guard entry.uncompressedSize <= UInt64(maxFileBytes) else { continue }
             var data = Data()
             _ = try? archive.extract(entry) { data.append($0) }

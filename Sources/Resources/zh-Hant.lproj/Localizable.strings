@@ -1404,7 +1404,7 @@
 "archive too large" = "壓縮包過大";
 "No file in the archive matches a plug-in file." = "壓縮包內沒有與外掛相符的檔案。";
 "WeType keyboard plug-in located" = "已定位微信鍵盤外掛";
-"Only existing files inside the plug-in are overwritten in place. Originals are backed up before the first change." = "只原地覆蓋外掛內既有的檔案；首次變更前會備份原始檔案。";
+"Existing files inside the plug-in are overwritten in place; new PNG/INI skin assets are created and tracked for restore. Originals are backed up before the first change." = "外掛內既有檔案會原地覆寫；面板包裡的新 PNG/INI 資源會建立並記錄，以便還原時刪除。首次修改前會備份原始檔案。";
 "Write the backed-up original files back into the plug-in." = "把備份的原始檔案寫回外掛。";
 "Initialize" = "初始化";
 "Colors" = "配色";
@@ -1418,7 +1418,7 @@
 "The replacement PNG must be the same size or smaller than the original. Keep the same pixel dimensions for best results." = "替換的 PNG 必須不大於原檔；像素尺寸保持一致效果最佳。";
 "Theme package" = "主題包";
 "Import skin package (.zip)" = "匯入皮膚主題包（.zip）";
-"Each file in the archive whose name matches an existing plug-in file is overwritten. Nothing new is created." = "壓縮包裡與外掛同名的檔案會被覆蓋；不會新建任何檔案。";
+"PNG/INI files in the archive are applied: existing plug-in files are overwritten and new skin assets are created. Other files (.bin/.js/.gif etc.) are ignored." = "壓縮包裡的 PNG/INI 會套用：外掛內既有檔案覆寫，新面板資源建立；其他檔案（.bin/.js/.gif 等）會忽略。";
 "Reload keyboard (respring)" = "重載鍵盤（重啟桌面）";
 "Restore original skin" = "還原原始皮膚";
 "After applying a skin, switch keyboards or respring so the WeType keyboard extension reloads." = "套用皮膚後，切換鍵盤或重啟桌面，讓微信鍵盤擴充重新載入。";

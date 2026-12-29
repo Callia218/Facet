@@ -102,7 +102,7 @@ struct WeTypeSkinTool: View {
                     .foregroundStyle(.secondary)
             }
         } footer: {
-            Text(L("Only existing files inside the plug-in are overwritten in place. Originals are backed up before the first change."))
+            Text(L("Existing files inside the plug-in are overwritten in place; new PNG/INI skin assets are created and tracked for restore. Originals are backed up before the first change."))
         }
     }
 
@@ -187,7 +187,7 @@ struct WeTypeSkinTool: View {
         } header: {
             Text(L("Theme package"))
         } footer: {
-            Text(L("Each file in the archive whose name matches an existing plug-in file is overwritten. Nothing new is created."))
+            Text(L("PNG/INI files in the archive are applied: existing plug-in files are overwritten and new skin assets are created. Other files (.bin/.js/.gif etc.) are ignored."))
         }
     }
 
