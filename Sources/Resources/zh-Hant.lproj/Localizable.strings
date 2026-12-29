@@ -271,6 +271,14 @@
 "Save" = "儲存";
 "Save current preset" = "儲存目前設定為預設";
 "Select PNG files" = "選擇 PNG 檔案";
+"Import icon pack (.zip)" = "匯入圖示包 (.zip)";
+"Import an icon pack (.zip) containing IconBundles/<Bundle ID>.png, or select PNG files named by Bundle ID. Only apps on the Home Screen are matched." = "匯入包含 IconBundles/<Bundle ID>.png 的圖示包（.zip），或選擇以 Bundle ID 命名的 PNG 檔案。只會比對主畫面上的 App。";
+"Matched %d home-screen apps; ignored %d icons" = "已比對 %d 個主畫面 App；忽略 %d 個圖示";
+"No home-screen apps were found. Open Facet once and allow file access, then try again." = "找不到主畫面 App。請先開啟 Facet 並允許檔案存取，然後重試。";
+"Cannot read icon pack: " = "無法讀取圖示包：";
+"Icon pack has too many files." = "圖示包檔案過多。";
+"Icon is too large" = "圖示檔案過大";
+"No matching home-screen apps were found in this icon pack." = "圖示包中沒有比對到主畫面 App。";
 "Select PNGs named by Bundle ID, for example com.apple.Maps.png. Review titles before applying." = "可多選 PNG，檔名使用 Bundle ID，例如 com.apple.Maps.png。套用前可修改名稱、左滑移除。";
 "Select a preset or reset an item, then tap Apply." = "選擇預設或還原單項後，點右上角「套用」。";
 "Status bar presets" = "狀態列預設";

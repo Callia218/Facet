@@ -7,6 +7,7 @@ English | [简体中文](CHANGELOG_ZH-CN.md)
 ### Added
 
 - **lara-f2 signed-profile alias fallback**: unpublished preinstalled builds that AppleDB has no kernelcache for (for example `iPhone19,7 / 24A8428`) can use lara-f2's Ed25519-signed profile to select a same-kernel public alias build. Terminus still downloads that alias kernelcache and must derive a layout matching the signed `terminus_port` block; the alias relationship remains unverified on-device. The build workflow also bundles the public 24A437 kernelcache for `iPhone19,7 / 24A8428` so the alias path works without an on-device download.
+- **Icon pack import**: Custom App Icons can import a SnowBoard/Anemone-style `.zip` containing `IconBundles/<Bundle ID>.png`; entries are matched to apps on the Home Screen and applied in one batch instead of picking each PNG separately.
 - **RemoteCall reboot-required state**: when a RemoteCall cleanup fails and retains unsafe kernel state, the RemoteCall page now shows a red reboot-required warning and disables the getpid self-test and action buttons until the device is rebooted.
 
 ### Fixed
