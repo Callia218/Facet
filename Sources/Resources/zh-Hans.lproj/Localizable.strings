@@ -279,7 +279,7 @@
 "Icon pack has too many files." = "图标包文件过多。";
 "Icon is too large" = "图标文件过大";
 "No matching home-screen apps were found in this icon pack." = "图标包中没有匹配到主屏应用。";
-"Import a SnowBoard/Anemone-style .zip containing IconBundles/<Bundle ID>.png. Only installed apps whose icon is in Assets.car are matched; the icon is written to both light and dark appearance." = "导入包含 IconBundles/<Bundle ID>.png 的 SnowBoard/Anemone 风格 .zip。只匹配图标位于 Assets.car 的已安装应用；图标会同时写入浅色与深色外观。";
+"Import a SnowBoard/Anemone-style .zip containing IconBundles/<Bundle ID>.png. Only installed apps whose icon is in Assets.car are matched; the icon is written to the light appearance." = "导入包含 IconBundles/<Bundle ID>.png 的 SnowBoard/Anemone 风格 .zip。只匹配图标位于 Assets.car 的已安装应用；图标默认写入浅色外观。";
 "Importing icon pack…" = "正在导入图标包…";
 "Reading icon pack…" = "正在读取图标包…";
 "Applying %d icons…" = "正在应用 %d 个图标…";

@@ -77,7 +77,7 @@ struct CarIconTool: View {
                         }
                     }
                 } footer: {
-                    Text(L("Import a SnowBoard/Anemone-style .zip containing IconBundles/<Bundle ID>.png. Only installed apps whose icon is in Assets.car are matched; the icon is written to both light and dark appearance."))
+                    Text(L("Import a SnowBoard/Anemone-style .zip containing IconBundles/<Bundle ID>.png. Only installed apps whose icon is in Assets.car are matched; the icon is written to the light appearance."))
                 }
                 if let feedback {
                     Section { ToolFeedbackRow(feedback: feedback) }
@@ -202,10 +202,10 @@ struct CarIconTool: View {
                         continue
                     }
                     let result = CarIconApply.apply(bundleID: item.bundleID,
-                                                    light: cg, dark: cg)
+                                                    light: cg, dark: nil)
                     if result.kind == .success || result.kind == .warning {
                         CarIconApply.saveApplied(item.bundleID,
-                                                 light: item.image, dark: item.image)
+                                                 light: item.image, dark: nil)
                         applied += 1
                     } else {
                         failed.append(item.bundleID)

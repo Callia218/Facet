@@ -6,7 +6,7 @@
 
 ### 新增
 
-- **图标包导入**：修改应用图标（真实 Assets.car 图标）和自定义应用图标都支持导入 SnowBoard/Anemone 风格的 `.zip`（包含 `IconBundles/<Bundle ID>.png`），按已安装应用自动匹配并一次性批量替换，不再需要逐个选择 PNG。
+- **图标包导入**：修改应用图标（真实 Assets.car 图标）和自定义应用图标都支持导入 SnowBoard/Anemone 风格的 `.zip`（包含 `IconBundles/<Bundle ID>.png`），按已安装应用自动匹配并一次性批量替换，不再需要逐个选择 PNG。修改应用图标默认把图标写入浅色外观。
 
 ## [0.4.4] - 2026-12-29
 
