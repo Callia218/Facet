@@ -876,6 +876,9 @@
 "Kernel read/write is ready" = "内核读写已就绪";
 "Kernel slide" = "内核偏移";
 "Last error" = "最近错误";
+"Kernelcache download failed for the exact build." = "当前构建的 kernelcache 下载失败。";
+"Kernelcache downloads failed for both the exact build and the alias." = "当前构建和别名构建的 kernelcache 均下载失败。";
+"Cached profile verification failed." = "缓存的配置未通过验证。";
 "Low Power Mode" = "低电量模式";
 "No matching events" = "暂无符合条件的事件";
 "Nominal" = "正常";

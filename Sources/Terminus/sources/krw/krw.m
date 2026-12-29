@@ -37,9 +37,8 @@ void krw_set_lara_kernelcache_fallback(
     gLaraExpectedKernelSHA256 = [expectedKernelSHA256 copy];
 }
 
-// A marker next to the cached kernelcache records that the file came from a
-// verified lara-f2 alias. It lets later launches (including offline ones) keep
-// the signed wildcard policy without contacting the profile service again.
+// The marker only identifies a cached file. The Swift resolver must separately
+// verify the signed profiles before this marker can be accepted.
 // Values are stored as decimal strings so unsigned 64-bit addresses survive
 // the plist integer representation unchanged.
 static NSString *LaraAliasMarkerPath(NSString *cachePath) {
@@ -841,24 +840,27 @@ static void KSLideLogToContext(void *opaque, const char *message) {
         KSLideStatus status = KSLideStatusError;
         KSLideResult result = {0};
         NSString *writableDirectory = self.documentsURL.path;
-        NSString *aliasBuild = nil;
-        NSDictionary<NSString *, NSNumber *> *expectedLayout = nil;
-        NSString *expectedKernelUUID = nil;
-        NSString *expectedKernelSHA256 = nil;
+        NSString *aliasBuild = gLaraAliasBuild;
+        NSDictionary<NSString *, NSNumber *> *expectedLayout = gLaraExpectedLayout;
+        NSString *expectedKernelUUID = gLaraExpectedKernelUUID;
+        NSString *expectedKernelSHA256 = gLaraExpectedKernelSHA256;
+        const BOOL aliasConfigured = aliasBuild.length && expectedLayout.count &&
+            expectedKernelUUID != nil && expectedKernelSHA256.length == 64;
         if (preexistingCache) {
-            NSDictionary *marker = ReadLaraAliasMarker(cacheURL.path);
-            aliasBuild = marker[@"alias_build"];
-            expectedLayout = marker[@"expected_layout"];
-            expectedKernelUUID = marker[@"kernel_uuid"];
-            expectedKernelSHA256 = marker[@"kernel_sha256"];
-        } else {
-            aliasBuild = gLaraAliasBuild;
-            expectedLayout = gLaraExpectedLayout;
-            expectedKernelUUID = gLaraExpectedKernelUUID;
-            expectedKernelSHA256 = gLaraExpectedKernelSHA256;
+            BOOL hasMarker = [NSFileManager.defaultManager
+                fileExistsAtPath:LaraAliasMarkerPath(cacheURL.path)];
+            if (hasMarker || aliasConfigured) {
+                NSDictionary *marker = ReadLaraAliasMarker(cacheURL.path);
+                if (!aliasConfigured || !marker ||
+                    ![aliasBuild isEqualToString:marker[@"alias_build"]] ||
+                    ![expectedKernelUUID isEqualToString:marker[@"kernel_uuid"]] ||
+                    ![expectedKernelSHA256 isEqualToString:marker[@"kernel_sha256"]] ||
+                    ![expectedLayout isEqualToDictionary:marker[@"expected_layout"]]) {
+                    return [self fail:NSLocalizedString(@"Cached profile verification failed.", nil)
+                                 code:13 error:error];
+                }
+            }
         }
-        const BOOL aliasConfigured =
-            aliasBuild.length != 0 && expectedLayout.count != 0;
         const BOOL aliasWildcard =
             aliasConfigured && expectedKernelUUID.length == 0;
         BOOL usedAlias = NO;
@@ -897,9 +899,10 @@ static void KSLideLogToContext(void *opaque, const char *message) {
                         RemoveLaraAliasMarker(cacheURL.path);
                     }
                     if (!downloaded) {
-                        return [self fail:
-                            @"could not download the exact-build kernelcache"
-                                         code:12 error:error];
+                        NSString *message = aliasConfigured
+                            ? NSLocalizedString(@"Kernelcache downloads failed for both the exact build and the alias.", nil)
+                            : NSLocalizedString(@"Kernelcache download failed for the exact build.", nil);
+                        return [self fail:message code:12 error:error];
                     }
                 } else if (aliasConfigured) {
                     usedAlias = YES;

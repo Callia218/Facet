@@ -876,6 +876,9 @@
 "Kernel read/write is ready" = "核心讀寫已就緒";
 "Kernel slide" = "核心偏移";
 "Last error" = "最近錯誤";
+"Kernelcache download failed for the exact build." = "目前版本的 kernelcache 下載失敗。";
+"Kernelcache downloads failed for both the exact build and the alias." = "目前版本和別名版本的 kernelcache 均下載失敗。";
+"Cached profile verification failed." = "快取的設定檔未通過驗證。";
 "Low Power Mode" = "低耗電模式";
 "No matching events" = "目前沒有符合條件的事件";
 "Nominal" = "正常";

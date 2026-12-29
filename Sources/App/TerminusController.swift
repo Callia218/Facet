@@ -158,17 +158,13 @@ final class TerminusController: ObservableObject {
             // downloaded alias kernelcache and must match it exactly.
             let fallback = LaraProfileFallbackResolver.resolve(
                 machine: self.machine, build: self.build, log: logger)
-            if let fallback {
-                krw_set_lara_kernelcache_fallback(
-                    fallback.aliasBuild,
-                    fallback.expectedLayout,
-                    fallback.expectedKernelUUID,
-                    fallback.kernelSHA256)
-            } else {
-                krw_set_lara_kernelcache_fallback(nil, nil, nil, nil)
-            }
+            krw_set_lara_kernelcache_fallback(
+                fallback?.aliasBuild, fallback?.expectedLayout,
+                fallback?.expectedKernelUUID, fallback?.kernelSHA256)
 
             var status = krw_init(logger)
+            // The verified policy belongs to this call, not to subsequent sessions.
+            krw_set_lara_kernelcache_fallback(nil, nil, nil, nil)
             var probeFailure = ""
             // Prove a reversible kernel read, write and restore before the UI
             // says ready or file access can write. This is part of the explicit
@@ -420,6 +416,14 @@ private enum LaraProfileError: LocalizedError {
 /// candidate's own signed profile must prove the same machine, kernel SHA-256
 /// and Terminus layout; the index itself is only a discovery hint.
 private final class LaraProfileFallbackResolver {
+    // Preserve the signed responses verbatim, including the original JSON numbers.
+    private struct CachedProfiles: Codable {
+        let schema: Int
+        let aliasBuild: String
+        let target: Data
+        let alias: Data
+    }
+
     private static let bases = [
         "https://lara-f2-profiles.pages.dev/v1",
         "https://lara-f2.pages.dev/v1",
@@ -443,22 +447,24 @@ private final class LaraProfileFallbackResolver {
 
     static func resolve(machine: String, build: String,
                         log: @escaping (String) -> Void) -> LaraProfileFallback? {
-        // A cached kernelcache is used directly; its lara alias marker (if any)
-        // is handled by Terminus without another profile fetch.
-        if kernelcacheExists(machine: machine, build: build) {
-            return nil
+        if let file = kernelcacheURL(machine: machine, build: build),
+           FileManager.default.fileExists(atPath: file.path) {
+            let marker = file.appendingPathExtension("lara-alias.plist")
+            guard FileManager.default.fileExists(atPath: marker.path) else { return nil }
+            return loadCache(machine: machine, build: build, log: log)
         }
         do {
             let fallback = try resolveOnline(machine: machine, build: build, log: log)
-            if let fallback {
-                saveCache(fallback, machine: machine, build: build)
-            } else {
+            if fallback == nil {
                 clearCache(machine: machine, build: build)
             }
             return fallback
         } catch {
             log("lara-f2 profile fallback unavailable: \(error.localizedDescription)")
-            if let cached = loadCache(machine: machine, build: build) {
+            guard let networkError = error as? URLError,
+                  [.notConnectedToInternet, .networkConnectionLost, .timedOut]
+                    .contains(networkError.code) else { return nil }
+            if let cached = loadCache(machine: machine, build: build, log: log) {
                 log("lara-f2 using cached verified alias: \(machine)/\(cached.aliasBuild)")
                 return cached
             }
@@ -469,22 +475,18 @@ private final class LaraProfileFallbackResolver {
     private static func resolveOnline(
         machine: String, build: String,
         log: @escaping (String) -> Void) throws -> LaraProfileFallback? {
-        let targetEnvelope = try fetchVerifiedProfile(
+        let (targetProfile, targetBytes) = try fetchVerifiedProfile(
             machine: machine, build: build, log: log)
-        let targetProfile = try profileObject(
-            targetEnvelope, machine: machine, build: build)
-        let targetUUID = targetProfile["kernel_uuid"] as? String ?? ""
+        guard let targetUUID = targetProfile["kernel_uuid"] as? String else {
+            throw LaraProfileError.invalidEnvelope("missing kernel_uuid")
+        }
         let deviceUUID = sysctlString("kern.uuid")
         if !deviceUUID.isEmpty && !targetUUID.isEmpty &&
             deviceUUID.caseInsensitiveCompare(targetUUID) != .orderedSame {
             throw LaraProfileError.unsupported(
                 "signed profile kernel UUID does not match this device")
         }
-        guard let targetPort = targetProfile["terminus_port"] as? [String: Any],
-              (targetPort["terminus_ref"] as? String) == terminusRef,
-              (targetPort["terminus_supported"] as? Bool) == true,
-              let targetLayout = targetPort["kernel_layout"] as? [String: Any],
-              (targetLayout["layout_supported"] as? Bool) == true else {
+        guard let targetLayout = supportedLayout(targetProfile) else {
             log("lara-f2 profile has no supported Terminus layout for this build")
             return nil
         }
@@ -493,9 +495,8 @@ private final class LaraProfileFallbackResolver {
             return nil
         }
 
-        let kernelSHA = targetProfile["kernel_sha256"] as? String ?? ""
-        guard !kernelSHA.isEmpty else {
-            throw LaraProfileError.invalidEnvelope("profile has no kernel_sha256")
+        guard let kernelSHA = checkedDigest(targetProfile) else {
+            throw LaraProfileError.invalidEnvelope("invalid kernel_sha256")
         }
         log("lara-f2 signed profile verified for \(machine)/\(build) "
             + "(kernel UUID wildcard; alias policy)")
@@ -512,21 +513,15 @@ private final class LaraProfileFallbackResolver {
         }
         for candidate in candidates {
             guard let aliasBuild = candidate["build"] as? String,
-                  let aliasEnvelope = try? fetchVerifiedProfile(
+                  let (aliasProfile, aliasBytes) = try? fetchVerifiedProfile(
                       machine: machine, build: aliasBuild, log: log),
-                  let aliasProfile = try? profileObject(
-                      aliasEnvelope, machine: machine, build: aliasBuild),
-                  ((aliasProfile["kernel_uuid"] as? String) ?? "").isEmpty == false,
-                  (aliasProfile["kernel_sha256"] as? String) == kernelSHA,
-                  let aliasPort = aliasProfile["terminus_port"] as? [String: Any],
-                  (aliasPort["terminus_ref"] as? String) == terminusRef,
-                  (aliasPort["terminus_supported"] as? Bool) == true,
-                  let aliasLayout = aliasPort["kernel_layout"] as? [String: Any],
-                  (aliasLayout["layout_supported"] as? Bool) == true,
-                  sameLayout(targetLayout, aliasLayout),
+                  matchesTarget(aliasProfile, digest: kernelSHA, layout: targetLayout),
                   let expectedLayout = layoutRecord(from: targetLayout) else {
                 continue
             }
+            let proof = CachedProfiles(schema: 2, aliasBuild: aliasBuild,
+                                       target: targetBytes, alias: aliasBytes)
+            saveCache(proof, machine: machine, build: build, log: log)
             let version = candidate["version"] as? String ?? ""
             let versionNote = version.isEmpty ? "" : " (iOS \(version))"
             log("lara-f2 alias selected: \(machine)/\(build) -> "
@@ -544,14 +539,37 @@ private final class LaraProfileFallbackResolver {
         return nil
     }
 
-    private static func kernelcacheExists(machine: String, build: String) -> Bool {
+    private static func checkedDigest(_ profile: [String: Any]) -> String? {
+        guard let digest = profile["kernel_sha256"] as? String,
+              digest.utf8.count == 64,
+              digest.allSatisfy({ $0.isASCII && $0.isHexDigit }) else { return nil }
+        return digest
+    }
+
+    private static func supportedLayout(_ profile: [String: Any]) -> [String: Any]? {
+        guard let port = profile["terminus_port"] as? [String: Any],
+              (port["terminus_ref"] as? String) == terminusRef,
+              (port["terminus_supported"] as? Bool) == true,
+              let layout = port["kernel_layout"] as? [String: Any],
+              (layout["layout_supported"] as? Bool) == true else { return nil }
+        return layout
+    }
+
+    private static func matchesTarget(_ alias: [String: Any], digest: String,
+                                      layout: [String: Any]) -> Bool {
+        guard let uuid = alias["kernel_uuid"] as? String, !uuid.isEmpty,
+              checkedDigest(alias) == digest,
+              let aliasLayout = supportedLayout(alias) else { return false }
+        return sameLayout(layout, aliasLayout)
+    }
+
+    private static func kernelcacheURL(machine: String, build: String) -> URL? {
         guard let caches = FileManager.default.urls(
             for: .cachesDirectory, in: .userDomainMask).first else {
-            return false
+            return nil
         }
-        let url = caches.appendingPathComponent("Kernelcaches", isDirectory: true)
+        return caches.appendingPathComponent("Kernelcaches", isDirectory: true)
             .appendingPathComponent("kernelcache.\(machine)-\(build).im4p")
-        return FileManager.default.fileExists(atPath: url.path)
     }
 
     private static func cacheURL(machine: String, build: String) -> URL? {
@@ -566,28 +584,16 @@ private final class LaraProfileFallbackResolver {
             "lara-fallback.\(machine)-\(build).plist")
     }
 
-    private static func saveCache(_ fallback: LaraProfileFallback,
-                                  machine: String, build: String) {
+    private static func saveCache(_ proof: CachedProfiles, machine: String, build: String,
+                                  log: (String) -> Void) {
         guard let url = cacheURL(machine: machine, build: build) else { return }
-        var encodedLayout: [String: String] = [:]
-        for (key, value) in fallback.expectedLayout {
-            encodedLayout[key] = String(value.uint64Value)
+        do {
+            let data = try PropertyListEncoder().encode(proof)
+            try data.write(to: url, options: .atomic)
+        } catch {
+            clearCache(machine: machine, build: build)
+            log("lara-f2 signed profile cache could not be saved")
         }
-        let record: [String: Any] = [
-            "schema": 1,
-            "machine": machine,
-            "build": build,
-            "terminus_ref": terminusRef,
-            "alias_build": fallback.aliasBuild,
-            "kernel_uuid": fallback.expectedKernelUUID,
-            "kernel_sha256": fallback.kernelSHA256,
-            "expected_layout": encodedLayout,
-        ]
-        guard let data = try? PropertyListSerialization.data(
-            fromPropertyList: record, format: .xml, options: 0) else {
-            return
-        }
-        try? data.write(to: url, options: .atomic)
     }
 
     private static func clearCache(machine: String, build: String) {
@@ -596,48 +602,33 @@ private final class LaraProfileFallbackResolver {
     }
 
     private static func loadCache(
-        machine: String, build: String) -> LaraProfileFallback? {
+        machine: String, build: String, log: (String) -> Void) -> LaraProfileFallback? {
         guard let url = cacheURL(machine: machine, build: build),
-              let data = try? Data(contentsOf: url),
-              let plist = try? PropertyListSerialization.propertyList(
-                  from: data, options: [], format: nil),
-              let record = plist as? [String: Any],
-              (record["schema"] as? NSNumber)?.intValue == 1,
-              (record["machine"] as? String) == machine,
-              (record["build"] as? String) == build,
-              (record["terminus_ref"] as? String) == terminusRef,
-              let aliasBuild = record["alias_build"] as? String,
-              !aliasBuild.isEmpty,
-              let kernelUUID = record["kernel_uuid"] as? String,
-              kernelUUID.isEmpty,
-              let kernelSHA = record["kernel_sha256"] as? String,
-              kernelSHA.count == 64,
-              let encodedLayout = record["expected_layout"] as? [String: String],
-              let layout = decodeLayout(encodedLayout),
-              !layout.isEmpty else {
+              let data = try? Data(contentsOf: url) else { return nil }
+        // The local plist is untrusted. Only the signed profiles supply policy values.
+        guard let proof = try? PropertyListDecoder().decode(CachedProfiles.self, from: data),
+              proof.schema == 2, !proof.aliasBuild.isEmpty, proof.aliasBuild != build,
+              let target = try? verifySignedProfile(proof.target, machine: machine, build: build),
+              let kernelUUID = target["kernel_uuid"] as? String, kernelUUID.isEmpty,
+              let kernelSHA = checkedDigest(target), let targetLayout = supportedLayout(target),
+              let alias = try? verifySignedProfile(proof.alias, machine: machine, build: proof.aliasBuild),
+              matchesTarget(alias, digest: kernelSHA, layout: targetLayout),
+              let layout = layoutRecord(from: targetLayout) else {
+            log("lara-f2 cached profile rejected: signature or policy check failed")
             return nil
         }
         return LaraProfileFallback(
-            aliasBuild: aliasBuild,
+            aliasBuild: proof.aliasBuild,
             expectedLayout: layout,
             expectedKernelUUID: kernelUUID,
             kernelSHA256: kernelSHA)
     }
 
-    private static func decodeLayout(
-        _ encoded: [String: String]) -> [String: NSNumber]? {
-        var layout: [String: NSNumber] = [:]
-        for (key, text) in encoded {
-            guard let value = UInt64(text) else { return nil }
-            layout[key] = NSNumber(value: value)
-        }
-        return layout
-    }
-
     private static func fetchVerifiedProfile(
         machine: String, build: String,
-        log: @escaping (String) -> Void) throws -> [String: Any] {
+        log: @escaping (String) -> Void) throws -> (profile: [String: Any], data: Data) {
         var lastError: Error = LaraProfileError.invalidURL("profile")
+        var verificationFailure: LaraProfileError?
         for base in bases {
             let text = "\(base)/profile/\(machine)/\(build).json"
             guard let url = URL(string: text) else {
@@ -646,14 +637,19 @@ private final class LaraProfileFallbackResolver {
             }
             do {
                 let data = try fetch(url)
-                let envelope = try verifySignedEnvelope(
+                let profile = try verifySignedProfile(
                     data, machine: machine, build: build)
                 log("lara-f2 profile verified: \(machine)/\(build) (\(url.host ?? base))")
-                return envelope
+                return (profile, data)
             } catch {
+                // A mirror timeout must not mask a rejected signed response.
+                if let failure = error as? LaraProfileError, case .invalidEnvelope = failure {
+                    verificationFailure = failure
+                }
                 lastError = error
             }
         }
+        if let verificationFailure { throw verificationFailure }
         throw lastError
     }
 
@@ -700,8 +696,7 @@ private final class LaraProfileFallbackResolver {
         task.resume()
         if semaphore.wait(timeout: .now() + 35) == .timedOut {
             task.cancel()
-            throw LaraProfileError.unsupported(
-                "timed out fetching \(url.absoluteString)")
+            throw URLError(.timedOut)
         }
         if let error = resultError { throw error }
         guard let data = resultData else {
@@ -710,7 +705,7 @@ private final class LaraProfileFallbackResolver {
         return data
     }
 
-    private static func verifySignedEnvelope(
+    private static func verifySignedProfile(
         _ data: Data, machine: String, build: String) throws -> [String: Any] {
         let parsed: Any
         do {
@@ -749,14 +744,6 @@ private final class LaraProfileFallbackResolver {
             rawRepresentation: publicKey),
             key.isValidSignature(signature, for: canonical) else {
             throw LaraProfileError.invalidEnvelope("Ed25519 signature mismatch")
-        }
-        return envelope
-    }
-
-    private static func profileObject(
-        _ envelope: [String: Any], machine: String, build: String) throws -> [String: Any] {
-        guard let profile = envelope["profile"] as? [String: Any] else {
-            throw LaraProfileError.invalidEnvelope("missing profile object")
         }
         guard (profile["machine"] as? String) == machine,
               (profile["build"] as? String) == build else {

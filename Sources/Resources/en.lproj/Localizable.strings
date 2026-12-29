@@ -874,6 +874,9 @@
 "Kernel read/write is ready" = "Kernel read/write is ready";
 "Kernel slide" = "Kernel slide";
 "Last error" = "Last error";
+"Kernelcache download failed for the exact build." = "Kernelcache download failed for the exact build.";
+"Kernelcache downloads failed for both the exact build and the alias." = "Kernelcache downloads failed for both the exact build and the alias.";
+"Cached profile verification failed." = "Cached profile verification failed.";
 "Low Power Mode" = "Low Power Mode";
 "No matching events" = "No matching events";
 "Nominal" = "Nominal";
