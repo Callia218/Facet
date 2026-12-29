@@ -16,6 +16,7 @@ struct RemoteCallTool: View {
     @State private var gridColumns = 5
     @State private var gridRows = 6
     @State private var hudMode = -1
+    @State private var rebootRequired = false
 
     private let hudModes: [(title: String, value: Int)] = [
         ("Off", -1), ("Basic", 0), ("Backdrops", 1), ("Particles", 2),
@@ -24,10 +25,14 @@ struct RemoteCallTool: View {
     ]
 
     private var readyForRemoteCall: Bool {
-        terminus.phase == .ready && terminus.carrierName == "socket"
+        terminus.phase == .ready && terminus.carrierName == "socket" &&
+            !rebootRequired
     }
 
     private var blockedReason: String? {
+        if rebootRequired {
+            return L("RemoteCall is disabled until you reboot. A previous action did not finish restoring SpringBoard state; shut down and power on again before retrying.")
+        }
         if terminus.phase == .ready {
             if terminus.carrierName == "socket" { return nil }
             return L("This device did not resolve the 42-bit socket carrier. RemoteCall is unavailable; file and sandbox tools can still work.")
@@ -59,8 +64,9 @@ struct RemoteCallTool: View {
                     }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(terminus.targetLine).font(.headline.monospaced())
-                        Text(terminus.phase == .ready && readyForRemoteCall
-                             ? L("Socket carrier ready") : terminus.statusText)
+                        Text(rebootRequired ? L("Reboot required") :
+                             (terminus.phase == .ready && readyForRemoteCall
+                              ? L("Socket carrier ready") : terminus.statusText))
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
@@ -75,7 +81,7 @@ struct RemoteCallTool: View {
                 if let reason = blockedReason, !reason.isEmpty {
                     Text(reason)
                         .font(.footnote)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(rebootRequired ? .red : .orange)
                         .textSelection(.enabled)
                 }
                 if !terminus.lastError.isEmpty && terminus.phase != .ready {
@@ -235,6 +241,7 @@ struct RemoteCallTool: View {
         .navigationTitle(L("SpringBoard RemoteCall"))
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
+            rebootRequired = FacetRemoteCallRebootRequired()
             if terminus.canInitialize {
                 terminus.initialize()
             }
@@ -260,6 +267,7 @@ struct RemoteCallTool: View {
             let ok = FacetRemoteCallGetPID(&pid, logger, &error)
             DispatchQueue.main.async {
                 self.running = false
+                self.rebootRequired = FacetRemoteCallRebootRequired()
                 if ok {
                     self.status = String(format: L("getpid self-test PASS (SpringBoard pid %d)"), pid)
                 } else {
@@ -282,6 +290,7 @@ struct RemoteCallTool: View {
             let ok = FacetRemoteCallExecute(action, params, logger, &error)
             DispatchQueue.main.async {
                 self.running = false
+                self.rebootRequired = FacetRemoteCallRebootRequired()
                 self.status = ok ? String(format: L("%@ applied"), L(title)) :
                     String(format: L("%@ failed: %@"), L(title),
                            error?.localizedDescription ?? L("unknown error"))

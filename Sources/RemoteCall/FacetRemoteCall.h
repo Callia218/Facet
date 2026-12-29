@@ -9,6 +9,10 @@ typedef void (^FacetRemoteLogBlock)(NSString *line);
 /// 42-bit RemoteCall layout for this boot.
 FOUNDATION_EXPORT BOOL FacetRemoteCallAvailable(void);
 
+/// True after a RemoteCall cleanup failed and retained unsafe kernel state.
+/// Further RemoteCall actions are refused until the device is rebooted.
+FOUNDATION_EXPORT BOOL FacetRemoteCallRebootRequired(void);
+
 /// Runs the cross-process SpringBoard getpid self-test and restores it.
 FOUNDATION_EXPORT BOOL FacetRemoteCallGetPID(pid_t *remotePID,
                                              FacetRemoteLogBlock _Nullable logger,

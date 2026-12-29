@@ -70,7 +70,12 @@ static BOOL FacetRCWithWorker(krw_log_block_t logger,
 
 FOUNDATION_EXPORT BOOL FacetRemoteCallAvailable(void) {
     return krw_is_ready() && krw_uses_socket_carrier() &&
-        krw_duo_remotecall_milestone_is_supported();
+        krw_duo_remotecall_milestone_is_supported() &&
+        !krw_duo_worker_io_quarantined();
+}
+
+FOUNDATION_EXPORT BOOL FacetRemoteCallRebootRequired(void) {
+    return krw_duo_worker_io_quarantined();
 }
 
 FOUNDATION_EXPORT BOOL FacetRemoteCallGetPID(pid_t *remotePID,
