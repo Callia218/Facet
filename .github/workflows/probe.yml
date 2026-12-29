@@ -5,6 +5,10 @@ on:
 
 jobs:
   probe:
-    runs-on: ubuntu-latest
+    runs-on: macos-26
     steps:
-      - run: uname -a
+      - name: List installed Xcode applications
+        run: |
+          ls -d /Applications/Xcode*.app 2>/dev/null || true
+          xcode-select -p || true
+          xcrun --sdk iphoneos --show-sdk-version || true
