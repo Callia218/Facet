@@ -26,6 +26,13 @@ operation-callback API in `duo_milestone.h/.m`
 SpringBoard actions inside the same verified socket-only Duo session without
 altering the upstream carrier, KASLR or restore logic.
 
+Facet's `FacetRemoteCallActions.m` resolves SpringBoard classes in its own
+process before translating their shared-cache addresses. `FacetRCClass` now
+loads `SpringBoard.framework` and `SpringBoardHome.framework` first (the
+existing page-flip helper already did this), so actions such as
+`homeScreenGrid` and `hideIconLabels` no longer fail with
+`Duo RemoteCall overlay failed` when the frameworks were not yet loaded.
+
 `sources/krw/krw_socket.m` / `krw_internal.h` also carry a local socket
 carrier safety change: the fake receive queue is now armed only for the
 duration of a public read/write operation and parked (original six queue

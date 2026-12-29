@@ -26,6 +26,10 @@ static NSError *FacetRCActionError(NSString *message) {
 }
 
 static uint64_t FacetRCClass(RCDuoRemoteContext *remote, const char *name) {
+    // RCDuoClass resolves the class in this process before translating its
+    // shared-cache address, so SpringBoard's private frameworks must be loaded
+    // here for SBIconController/SBIconView/etc. to resolve at all.
+    FacetRCEnsureSpringBoardClasses();
     return RCDuoRemoteLookupClass(remote, name);
 }
 
@@ -534,8 +538,13 @@ BOOL FacetRCActionHomeScreenGrid(RCDuoRemoteContext *remote, int columns,
     if (rows < 1) rows = 1;
     uint64_t cls = FacetRCClass(remote, "SBIconController");
     uint64_t controller = 0;
-    if (!cls || !FacetRCMsg(remote, cls, "sharedInstance", 0, 0, 0, 0,
-                            &controller, error) || !controller)
+    if (!cls) {
+        if (error && !*error) *error = FacetRCActionError(
+            @"SBIconController was unavailable in SpringBoard");
+        return NO;
+    }
+    if (!FacetRCMsg(remote, cls, "sharedInstance", 0, 0, 0, 0,
+                    &controller, error) || !controller)
         return NO;
     uint64_t manager = 0;
     if (!FacetRCMsg(remote, controller, "iconManager", 0, 0, 0, 0, &manager,
