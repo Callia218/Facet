@@ -1,4 +1,4 @@
-name: Build IPA
+﻿name: Build IPA
 
 on:
   push:
@@ -68,10 +68,25 @@ jobs:
           VERSION="${VERSION:-0.1.0}"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
+          # RemoteCall's PAC self-test requires an arm64e process; the project
+          # already declares arm64e for iphoneos, so do not override ARCHS here.
           xcodebuild -project Facet.xcodeproj -scheme Facet \
             -configuration Release -sdk iphoneos ARCHS=arm64e \
             CODE_SIGNING_ALLOWED=NO \
             CONFIGURATION_BUILD_DIR="$RUNNER_TEMP/build" build
+
+          # Stamp the app with the source revision so diagnostic reports identify
+          # the exact build.
+          STAMP="$(date -u +%Y%m%dT%H%M%SZ)-${GITHUB_SHA:0:7}"
+          /usr/libexec/PlistBuddy -c "Add :FacetBuildStamp string $STAMP" \
+            "$RUNNER_TEMP/build/Facet.app/Info.plist" 2>/dev/null || \
+            /usr/libexec/PlistBuddy -c "Set :FacetBuildStamp $STAMP" \
+            "$RUNNER_TEMP/build/Facet.app/Info.plist"
+
+          # Bundle the public 24A437 kernelcache as the lara-f2 alias for
+          # iPhone19,7 / 24A8428 so the device does not need to download it.
+          python3 scripts/fetch-alias-kernelcache.py \
+            --out "$RUNNER_TEMP/build/Facet.app/kernelcache.iPhone19,7-24A8428"
 
           mkdir -p "$RUNNER_TEMP/ipa/Payload"
           cp -R "$RUNNER_TEMP/build/Facet.app" "$RUNNER_TEMP/ipa/Payload/"

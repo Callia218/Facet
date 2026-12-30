@@ -52,4 +52,20 @@ FOUNDATION_EXPORT BOOL krw_is_ready(void);
 FOUNDATION_EXPORT KRWInfo krw_info(void);
 FOUNDATION_EXPORT NSString *krw_last_error(void);
 
+/// Optional lara-f2 signed-profile fallback for builds AppleDB does not list
+/// (unpublished preinstalled builds). When the exact-build kernelcache cannot
+/// be downloaded, Terminus may download `aliasBuild`'s kernelcache instead.
+/// `expectedLayout` uses the slide-cache kernel_layout keys; when present the
+/// layout derived from the alias kernelcache must match it exactly. A non-empty
+/// `expectedKernelUUID` keeps the normal running-kernel UUID/version check; an
+/// empty value allows the signed wildcard alias (the KASLR vote and layout
+/// cross-check still apply). `expectedKernelSHA256` is the signed profile's
+/// decompressed kernelcache SHA-256; when present, the alias kernelcache must
+/// match it before any layout is derived. Pass nil to clear the fallback.
+FOUNDATION_EXPORT void krw_set_lara_kernelcache_fallback(
+    NSString * _Nullable aliasBuild,
+    NSDictionary<NSString *, NSNumber *> * _Nullable expectedLayout,
+    NSString * _Nullable expectedKernelUUID,
+    NSString * _Nullable expectedKernelSHA256);
+
 NS_ASSUME_NONNULL_END

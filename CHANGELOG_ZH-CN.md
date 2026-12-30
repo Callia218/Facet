@@ -6,6 +6,7 @@
 
 ### 新增
 
+- **lara-f2 签名配置别名回退（恢复）**：对 AppleDB 没有 kernelcache 的未公开预装版本（例如 `iPhone19,7 / 24A8428`），可通过 lara-f2 的 Ed25519 签名配置选择同一内核的公开别名 kernelcache；构建流程会把公开的 24A437 kernelcache 打进安装包，命名为 `kernelcache.<machine>-24A8428`。Terminus 仍会校验签名布局和 kernelcache SHA-256 后才使用。
 - **图标包导入**：修改应用图标（真实 Assets.car 图标）和自定义应用图标都支持导入 SnowBoard/Anemone 风格的 `.zip`（包含 `IconBundles/<Bundle ID>.png`），按已安装应用自动匹配并一次性批量替换，不再需要逐个选择 PNG。修改应用图标默认把图标写入浅色外观；列表会优先显示已保存的浅色图标并标记“已修改”。如果图标包带有遮罩/覆盖层（例如 `iPhoneOverlay@3x.png`），会合成到每张匹配图标上。
 - **散装 PNG 回退与图标诊断**：图标以散装 `AppIcon*.png` 保存的 App（例如部分签名/侧载且没有 Assets.car 图标的版本）现在可以替换并恢复 bundle 内的 PNG。修改应用图标还会显示单应用诊断信息：Assets.car rendition 列表、分层图标状态和散装 PNG 路径。
 - **微信输入法皮肤包适配**：`.zip` 皮肤包现在会把 PNG/INI 资源导入微信输入法插件；布局 INI 引用的新皮肤图片会创建（以前会被跳过），而 `.bin`、`.js`、`.plist`、`.gif` 等插件代码/数据文件会忽略。社区皮肤使用的旧图片名（例如 `26@3x`、`ui@3x`、`26回车@3x`）会别名到 WeType 4.0.4 的对应资源。新建的文件会记录，恢复时删除。

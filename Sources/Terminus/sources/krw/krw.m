@@ -7,6 +7,7 @@
 #import <errno.h>
 #import <fcntl.h>
 #import <limits.h>
+#import <stdlib.h>
 #import <sys/sysctl.h>
 #import <sys/time.h>
 #import <string.h>
@@ -16,6 +17,122 @@ static NSString *const KRWErrorDomain = @"com.0xjohnny.krw";
 
 static const unsigned kKASLRDisclosureTimeoutSeconds = 60;
 static const NSTimeInterval kActivationQuiesceTimeout = 180.0;
+
+// Facet-local lara-f2 fallback. These are set from the Swift resolver before
+// krw_init and never contribute kernel addresses: they only select a public
+// alias build whose kernelcache must still derive the signed profile layout.
+static NSString *gLaraAliasBuild;
+static NSDictionary<NSString *, NSNumber *> *gLaraExpectedLayout;
+static NSString *gLaraExpectedKernelUUID;
+static NSString *gLaraExpectedKernelSHA256;
+
+void krw_set_lara_kernelcache_fallback(
+    NSString *aliasBuild,
+    NSDictionary<NSString *, NSNumber *> *expectedLayout,
+    NSString *expectedKernelUUID,
+    NSString *expectedKernelSHA256) {
+    gLaraAliasBuild = [aliasBuild copy];
+    gLaraExpectedLayout = [expectedLayout copy];
+    gLaraExpectedKernelUUID = [expectedKernelUUID copy];
+    gLaraExpectedKernelSHA256 = [expectedKernelSHA256 copy];
+}
+
+// A marker next to the cached kernelcache records that the file came from a
+// verified lara-f2 alias. It lets later launches (including offline ones) keep
+// the signed wildcard policy without contacting the profile service again.
+// Values are stored as decimal strings so unsigned 64-bit addresses survive
+// the plist integer representation unchanged.
+static NSString *LaraAliasMarkerPath(NSString *cachePath) {
+    return [cachePath stringByAppendingPathExtension:@"lara-alias.plist"];
+}
+
+static NSDictionary<NSString *, NSNumber *> *LaraAliasLayoutFromRecord(
+    NSDictionary *record) {
+    NSDictionary *encoded = record[@"expected_layout"];
+    if (![encoded isKindOfClass:NSDictionary.class] || !encoded.count) {
+        return nil;
+    }
+    NSMutableDictionary<NSString *, NSNumber *> *layout =
+        [NSMutableDictionary dictionaryWithCapacity:encoded.count];
+    for (NSString *key in encoded) {
+        if (![key isKindOfClass:NSString.class]) return nil;
+        NSString *text = encoded[key];
+        if (![text isKindOfClass:NSString.class] || !text.length) return nil;
+        char *end = NULL;
+        errno = 0;
+        unsigned long long value = strtoull(text.UTF8String, &end, 10);
+        if (errno != 0 || !end || *end != '\0') return nil;
+        layout[key] = @(value);
+    }
+    return layout;
+}
+
+static NSDictionary *ReadLaraAliasMarker(NSString *cachePath) {
+    if (!cachePath.length) return nil;
+    NSData *data = [NSData dataWithContentsOfFile:LaraAliasMarkerPath(cachePath)];
+    if (!data.length) return nil;
+    id plist = [NSPropertyListSerialization propertyListWithData:data
+                                                         options:0
+                                                          format:nil
+                                                           error:nil];
+    if (![plist isKindOfClass:NSDictionary.class]) return nil;
+    NSDictionary *record = plist;
+    if (![record[@"schema"] isKindOfClass:NSNumber.class] ||
+        [record[@"schema"] intValue] != 1) {
+        return nil;
+    }
+    NSString *aliasBuild = record[@"alias_build"];
+    NSString *kernelUUID = record[@"kernel_uuid"];
+    NSString *kernelSHA = record[@"kernel_sha256"];
+    if (![aliasBuild isKindOfClass:NSString.class] || !aliasBuild.length ||
+        ![kernelUUID isKindOfClass:NSString.class] ||
+        ![kernelSHA isKindOfClass:NSString.class]) {
+        return nil;
+    }
+    NSDictionary<NSString *, NSNumber *> *layout =
+        LaraAliasLayoutFromRecord(record);
+    if (!layout.count) return nil;
+    return @{
+        @"alias_build": aliasBuild,
+        @"kernel_uuid": kernelUUID,
+        @"kernel_sha256": kernelSHA,
+        @"expected_layout": layout,
+    };
+}
+
+static BOOL WriteLaraAliasMarker(NSString *cachePath,
+                                 NSString *aliasBuild,
+                                 NSDictionary<NSString *, NSNumber *> *layout,
+                                 NSString *kernelUUID,
+                                 NSString *kernelSHA) {
+    if (!cachePath.length || !aliasBuild.length || !layout.count) return NO;
+    NSMutableDictionary<NSString *, NSString *> *encoded =
+        [NSMutableDictionary dictionaryWithCapacity:layout.count];
+    for (NSString *key in layout) {
+        encoded[key] = [NSString stringWithFormat:@"%llu",
+            layout[key].unsignedLongLongValue];
+    }
+    NSDictionary *record = @{
+        @"schema": @1,
+        @"alias_build": aliasBuild,
+        @"kernel_uuid": kernelUUID ?: @"",
+        @"kernel_sha256": kernelSHA ?: @"",
+        @"expected_layout": encoded,
+    };
+    NSData *data = [NSPropertyListSerialization
+        dataWithPropertyList:record
+                      format:NSPropertyListXMLFormat_v1_0
+                     options:0
+                       error:nil];
+    return data && [data writeToFile:LaraAliasMarkerPath(cachePath)
+                           atomically:YES];
+}
+
+static void RemoveLaraAliasMarker(NSString *cachePath) {
+    if (!cachePath.length) return;
+    [[NSFileManager defaultManager]
+        removeItemAtPath:LaraAliasMarkerPath(cachePath) error:nil];
+}
 
 static void FsyncParentDirectory(NSURL *url) {
     NSURL *parent = [url URLByDeletingLastPathComponent];
@@ -450,7 +567,8 @@ static void KSLideLogToContext(void *opaque, const char *message) {
 
 - (BOOL)downloadKernelcacheToURL:(NSURL *)url
                          machine:(NSString *)machine
-                           build:(NSString *)build {
+                           build:(NSString *)build
+                           alias:(BOOL)alias {
     NSString *board = SysctlString("hw.target");
     if (!board.length) {
         [self emit:@"KASLR kernelcache download unavailable: hw.target is hidden"];
@@ -459,7 +577,8 @@ static void KSLideLogToContext(void *opaque, const char *message) {
     NSString *os = [machine.lowercaseString hasPrefix:@"ipad"] ?
         @"iPadOS" : @"iOS";
     [self emit:[NSString stringWithFormat:
-        @"KASLR downloading exact %@/%@ kernelcache (board=%@)",
+        (alias ? @"KASLR downloading lara-f2 alias %@/%@ kernelcache (board=%@)"
+               : @"KASLR downloading exact %@/%@ kernelcache (board=%@)"),
         machine, build, board]];
     [[NSFileManager defaultManager] removeItemAtURL:url error:nil];
     BOOL downloaded = grab_kernelcache_for(os, build, machine, board, url.path);
@@ -719,29 +838,93 @@ static void KSLideLogToContext(void *opaque, const char *message) {
             [self kernelcacheCacheURLForMachine:machine build:build];
         BOOL preexistingCache = !bundled &&
             [NSFileManager.defaultManager fileExistsAtPath:cacheURL.path];
-        if (bundled) {
-            [self emit:@"KASLR using bundled exact-build kernelcache"];
-        }
-
         KSLideStatus status = KSLideStatusError;
         KSLideResult result = {0};
         NSString *writableDirectory = self.documentsURL.path;
+        NSString *aliasBuild = nil;
+        NSDictionary<NSString *, NSNumber *> *expectedLayout = nil;
+        NSString *expectedKernelUUID = nil;
+        NSString *expectedKernelSHA256 = nil;
+        if (preexistingCache) {
+            NSDictionary *marker = ReadLaraAliasMarker(cacheURL.path);
+            aliasBuild = marker[@"alias_build"];
+            expectedLayout = marker[@"expected_layout"];
+            expectedKernelUUID = marker[@"kernel_uuid"];
+            expectedKernelSHA256 = marker[@"kernel_sha256"];
+        } else {
+            aliasBuild = gLaraAliasBuild;
+            expectedLayout = gLaraExpectedLayout;
+            expectedKernelUUID = gLaraExpectedKernelUUID;
+            expectedKernelSHA256 = gLaraExpectedKernelSHA256;
+        }
+        const BOOL aliasConfigured =
+            aliasBuild.length != 0 && expectedLayout.count != 0;
+        const BOOL aliasWildcard =
+            aliasConfigured && expectedKernelUUID.length == 0;
+        BOOL usedAlias = NO;
+        if (bundled) {
+            [self emit:aliasConfigured ?
+                @"KASLR using bundled lara-f2 alias kernelcache" :
+                @"KASLR using bundled exact-build kernelcache"];
+            usedAlias = aliasConfigured;
+        }
         for (NSUInteger attempt = 0; attempt < 2; ++attempt) {
             if (!bundled) {
                 if (![NSFileManager.defaultManager
-                        fileExistsAtPath:cacheURL.path] &&
-                    ![self downloadKernelcacheToURL:cacheURL
-                                            machine:machine build:build]) {
-                    return [self fail:
-                        @"could not download the exact-build kernelcache"
-                                     code:12 error:error];
+                        fileExistsAtPath:cacheURL.path]) {
+                    BOOL downloaded = [self downloadKernelcacheToURL:cacheURL
+                                                             machine:machine
+                                                               build:build
+                                                               alias:NO];
+                    if (!downloaded && aliasConfigured) {
+                        [self emit:[NSString stringWithFormat:
+                            @"KASLR exact %@/%@ kernelcache unavailable; "
+                             "trying lara-f2 alias %@",
+                            machine, build, aliasBuild]];
+                        downloaded = [self downloadKernelcacheToURL:cacheURL
+                                                             machine:machine
+                                                               build:aliasBuild
+                                                               alias:YES];
+                        usedAlias = downloaded;
+                        if (downloaded &&
+                            !WriteLaraAliasMarker(cacheURL.path, aliasBuild,
+                                                  expectedLayout,
+                                                  expectedKernelUUID,
+                                                  expectedKernelSHA256)) {
+                            [self emit:@"KASLR lara-f2 alias marker could not be saved"];
+                        }
+                    } else if (downloaded) {
+                        RemoveLaraAliasMarker(cacheURL.path);
+                    }
+                    if (!downloaded) {
+                        return [self fail:
+                            @"could not download the exact-build kernelcache"
+                                         code:12 error:error];
+                    }
+                } else if (aliasConfigured) {
+                    usedAlias = YES;
                 }
                 kernelcachePath = cacheURL.path;
-                [self emit:preexistingCache ?
-                    @"KASLR using cached exact-build kernelcache" :
-                    @"KASLR exact-build kernelcache ready"];
+                if (preexistingCache) {
+                    [self emit:usedAlias ?
+                        @"KASLR using cached lara-f2 alias kernelcache" :
+                        @"KASLR using cached exact-build kernelcache"];
+                } else if (usedAlias) {
+                    [self emit:@"KASLR using lara-f2 alias kernelcache"];
+                } else {
+                    [self emit:@"KASLR exact-build kernelcache ready"];
+                }
             }
 
+            if (usedAlias && aliasWildcard) {
+                [self emit:@"KASLR lara-f2 alias mode: signed wildcard kernel UUID; "
+                             "KASLR vote and layout cross-check still apply"];
+                kslide_set_alias_kernelcache_allowed(1);
+            }
+            if (usedAlias && expectedKernelSHA256.length) {
+                kslide_set_expected_kernelcache_sha256(
+                    expectedKernelSHA256.UTF8String);
+            }
             [self emit:[NSString stringWithFormat:
                 @"KASLR disclosure and target derivation starting "
                  "(timeout=%u seconds)", timeoutSeconds]];
@@ -749,6 +932,8 @@ static void KSLideLogToContext(void *opaque, const char *message) {
                 writableDirectory.fileSystemRepresentation,
                 timeoutSeconds, KSLideLogToContext, (__bridge void *)self,
                 &result);
+            kslide_set_alias_kernelcache_allowed(0);
+            kslide_set_expected_kernelcache_sha256(NULL);
             if (status != KSLideStatusKernelcacheUnavailable || bundled ||
                 !preexistingCache || attempt != 0) {
                 break;
@@ -759,9 +944,34 @@ static void KSLideLogToContext(void *opaque, const char *message) {
         }
 
         if (status != KSLideStatusPass) {
+            if (usedAlias && !bundled &&
+                status == KSLideStatusKernelcacheUnavailable) {
+                // The alias kernelcache was rejected (for example its signed
+                // SHA-256 did not match). Do not keep reusing it.
+                [NSFileManager.defaultManager removeItemAtURL:cacheURL error:nil];
+                RemoveLaraAliasMarker(cacheURL.path);
+            }
             return [self fail:[NSString stringWithFormat:
                 @"KASLR disclosure did not pass: %s",
                 kslide_last_reason()] code:12 error:error];
+        }
+        if (usedAlias && expectedLayout.count) {
+            KRWKernelLayout expected = {0};
+            if (!KernelLayoutFromRecord(expectedLayout, &expected)) {
+                return [self fail:
+                    @"lara-f2 profile kernel layout record is incomplete"
+                                 code:13 error:error];
+            }
+            if (memcmp(&expected, &result.kernelLayout,
+                       sizeof(expected)) != 0) {
+                [NSFileManager.defaultManager removeItemAtURL:cacheURL error:nil];
+                RemoveLaraAliasMarker(cacheURL.path);
+                return [self fail:
+                    @"lara-f2 profile kernel layout disagrees with the "
+                     "alias kernelcache"
+                                 code:13 error:error];
+            }
+            [self emit:@"lara-f2 profile kernel layout matches the alias kernelcache"];
         }
         slide = result.slide;
         base = result.runtimeKernelBase;
