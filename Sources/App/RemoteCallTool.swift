@@ -16,6 +16,7 @@ struct RemoteCallTool: View {
     @State private var dockColumns = 5
     @State private var gridColumns = 5
     @State private var gridRows = 6
+    @State private var iconScale: Double = 100
     @State private var hudMode = -1
 
     private let hudModes: [(title: String, value: Int)] = [
@@ -168,8 +169,33 @@ struct RemoteCallTool: View {
                     Label(L("Apply Home Screen Grid"), systemImage: "square.grid.3x3")
                 }
                 .disabled(running || !readyForRemoteCall)
+                HStack {
+                    Text(L("Icon scale"))
+                    Slider(value: $iconScale, in: 50...150, step: 5)
+                    Text("\(Int(iconScale))%")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .frame(width: 44, alignment: .trailing)
+                }
+                Button {
+                    perform("iconScale", ["scale": iconScale / 100.0],
+                            title: "Icon Scale")
+                } label: {
+                    Label(L("Apply Icon Scale"), systemImage: "arrow.up.left.and.arrow.down.right")
+                }
+                .disabled(running || !readyForRemoteCall)
+                if iconScale != 100 {
+                    Button(L("Reset Icon Scale")) {
+                        iconScale = 100
+                        perform("iconScale", ["scale": 1.0],
+                                title: "Icon Scale")
+                    }
+                    .disabled(running || !readyForRemoteCall)
+                }
             } header: {
                 Text(L("Home Screen & Dock"))
+            } footer: {
+                Text(L("Icon scale resizes the Home Screen and Dock icons. It works on iOS 27 and later; the change is kept in SpringBoard memory and reverts after a respring."))
             }
 
             Section {

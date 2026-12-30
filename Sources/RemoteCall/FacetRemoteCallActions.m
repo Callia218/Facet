@@ -43,6 +43,75 @@ static BOOL FacetRCCall(RCDuoRemoteContext *remote, const char *symbol,
                                    error);
 }
 
+// Invoke a SpringBoard method whose only user argument is one double, e.g.
+// -[SBIconListView setIconContentScale:] (iOS 27) or a KVC scalar. The
+// integer-only RemoteCall ABI cannot carry a double, so an NSInvocation is
+// built inside SpringBoard and its argument bytes are written with the
+// kernel buffer writer and handed to -setArgument:atIndex:. The invocation
+// runs on the main thread with waitUntilDone:YES; the Objective-C runtime
+// unpacks the double on SpringBoard's side.
+static BOOL FacetRCCallDoubleSetter(RCDuoRemoteContext *remote,
+                                    uint64_t receiver, const char *selector,
+                                    double argument, NSError **error) {
+    uint64_t receiverSel = FacetRCSel(remote, selector);
+    if (!receiver || !receiverSel) {
+        if (error && !*error) *error = FacetRCActionError(
+            [NSString stringWithFormat:@"%s selector was unavailable", selector]);
+        return NO;
+    }
+    uint64_t nsInvocation = FacetRCClass(remote, "NSInvocation");
+    if (!nsInvocation) {
+        if (error && !*error) *error = FacetRCActionError(
+            @"NSInvocation is unavailable in SpringBoard");
+        return NO;
+    }
+    uint64_t sig = 0;
+    if (!FacetRCMsg(remote, receiver, "methodSignatureForSelector:",
+                    receiverSel, 0, 0, 0, &sig, error) || !sig) {
+        if (error && !*error) *error = FacetRCActionError(
+            [NSString stringWithFormat:@"%s has no method signature", selector]);
+        return NO;
+    }
+    uint64_t inv = 0;
+    if (!FacetRCMsg(remote, nsInvocation, "invocationWithMethodSignature:",
+                    sig, 0, 0, 0, &inv, error) || !inv) {
+        if (error && !*error) *error = FacetRCActionError(
+            @"could not build the icon scale invocation");
+        return NO;
+    }
+    (void)FacetRCMsg(remote, inv, "setTarget:", receiver, 0, 0, 0, NULL, NULL);
+    (void)FacetRCMsg(remote, inv, "setSelector:", receiverSel, 0, 0, 0,
+                     NULL, NULL);
+    // NSInvocation copies the argument bytes in -setArgument:atIndex:, so the
+    // temporary buffer only needs to live until that call returns.
+    uint64_t argBuf = 0;
+    uint64_t sizeArgs[1] = {sizeof(argument)};
+    if (!FacetRCCall(remote, "malloc", sizeArgs, 1, &argBuf, error) || !argBuf) {
+        if (error && !*error) *error = FacetRCActionError(
+            @"could not allocate the icon scale argument buffer");
+        return NO;
+    }
+    BOOL wrote = krw_kwritebuf(argBuf, &argument, sizeof(argument)) == KRWStatusOK;
+    (void)FacetRCMsg(remote, inv, "setArgument:atIndex:", argBuf, 2, 0, 0,
+                     NULL, NULL);
+    uint64_t freeArgs[1] = {argBuf};
+    (void)FacetRCCall(remote, "free", freeArgs, 1, NULL, NULL);
+    if (!wrote) {
+        if (error && !*error) *error = FacetRCActionError(
+            @"could not write the icon scale argument");
+        return NO;
+    }
+    uint64_t invokeSel = FacetRCSel(remote, "invoke");
+    if (!invokeSel) {
+        if (error && !*error) *error = FacetRCActionError(
+            @"NSInvocation -invoke was unavailable");
+        return NO;
+    }
+    return FacetRCMsg(remote, inv,
+                      "performSelectorOnMainThread:withObject:waitUntilDone:",
+                      invokeSel, 0, 1, 0, NULL, error);
+}
+
 static BOOL FacetRCRequire(uint64_t value, const char *what,
                            NSError **error) {
     if (value) return YES;
@@ -808,4 +877,276 @@ BOOL FacetRCActionPageFlipReset(RCDuoRemoteContext *remote, NSError **error) {
     ok = FacetRCSetLayerKeyPathNumber(remote, layer,
                 "sublayerTransform.m34", "0", error) && ok;
     return ok;
+}
+
+// Icon scale: shrink or grow the whole Home Screen and Dock icon grid.
+//
+// iOS 27 (SpringBoardHome's SBIconListView) has a live -setIconContentScale:
+// that takes one CGFloat. The integer-only RemoteCall ABI cannot carry a
+// CGFloat, so the setter is invoked through an NSInvocation built inside
+// SpringBoard (see FacetRCCallDoubleSetter). iOS 26 and earlier take the
+// icon size from the icon list view's layout configuration (an
+// SBIconImageInfo struct of four doubles); the same NSInvocation technique
+// writes that argument. Either way the result is memory-only: SpringBoard
+// rebuilds its icon images on the next relayout, and a respring restores the
+// stock size.
+static double FacetRCClampIconScale(double scale) {
+    if (scale <= 0.0) return 1.0;
+    if (scale < 0.5) return 0.5;
+    if (scale > 1.5) return 1.5;
+    return scale;
+}
+
+// On iOS 27 a list view only scales its icon views when the layout metrics
+// answer YES to -adjustedIconContentScaleToFit (SpringBoard shrank the grid
+// itself). Force that method to return YES: point its implementation at the
+// existing -isProxy IMP (NSProxy returns YES, NSObject NO), exactly as lara's
+// ds_layout27_force_icon_scaling does. It stays until a respring; at scale
+// 1.0 it has no visible effect. Returns NO when the hook could not be
+// installed, which is not fatal for the scale attempt itself.
+static BOOL FacetRCForceIconScaling27(RCDuoRemoteContext *remote) {
+    uint64_t metricsClass = FacetRCClass(remote,
+        "SBIconListViewLayoutMetrics");
+    uint64_t sel = FacetRCSel(remote, "adjustedIconContentScaleToFit");
+    uint64_t proxy = FacetRCClass(remote, "NSProxy");
+    uint64_t object = FacetRCClass(remote, "NSObject");
+    uint64_t selProxy = FacetRCSel(remote, "isProxy");
+    if (!metricsClass || !sel || !proxy || !object || !selProxy) return NO;
+    uint64_t method = 0, yesMethod = 0, noMethod = 0;
+    if (!FacetRCCall(remote, "class_getInstanceMethod",
+                     (uint64_t[]){metricsClass, sel}, 2, &method, NULL) ||
+        !method ||
+        !FacetRCCall(remote, "class_getInstanceMethod",
+                     (uint64_t[]){proxy, selProxy}, 2, &yesMethod, NULL) ||
+        !yesMethod ||
+        !FacetRCCall(remote, "class_getInstanceMethod",
+                     (uint64_t[]){object, selProxy}, 2, &noMethod, NULL) ||
+        !noMethod)
+        return NO;
+    uint64_t yesIMP = 0, noIMP = 0, currentIMP = 0;
+    if (!FacetRCCall(remote, "method_getImplementation",
+                     (uint64_t[]){yesMethod}, 1, &yesIMP, NULL) ||
+        !FacetRCCall(remote, "method_getImplementation",
+                     (uint64_t[]){noMethod}, 1, &noIMP, NULL) ||
+        !yesIMP || yesIMP == noIMP)
+        return NO;
+    // Never rewrite a live method table that already holds our IMP.
+    (void)FacetRCCall(remote, "method_getImplementation",
+                      (uint64_t[]){method}, 1, &currentIMP, NULL);
+    if (currentIMP == yesIMP) return YES;
+    uint64_t oldIMP = 0;
+    if (!FacetRCCall(remote, "method_setImplementation",
+                     (uint64_t[]){method, yesIMP}, 2, &oldIMP, NULL) ||
+        !oldIMP)
+        return NO;
+    return YES;
+}
+
+// Scale each SBIconListView (Home pages and the Dock) through the iOS 27
+// -setIconContentScale: / -layoutIconsNow pair.
+static BOOL FacetRCApplyIconScale27(RCDuoRemoteContext *remote,
+                                     uint64_t manager, double scale,
+                                     NSError **error) {
+    uint64_t rootFolder = 0;
+    if (!FacetRCMsg(remote, manager, "rootFolderController", 0, 0, 0, 0,
+                    &rootFolder, error) || !rootFolder) {
+        if (error && !*error) *error = FacetRCActionError(
+            @"SpringBoard rootFolderController was unavailable");
+        return NO;
+    }
+    BOOL any = NO;
+    uint64_t viewCount = 0;
+    if (FacetRCMsg(remote, rootFolder, "iconListViewCount", 0, 0, 0, 0,
+                   &viewCount, error) && viewCount > 64)
+        viewCount = 64;
+    for (uint64_t index = 0; index < viewCount; ++index) {
+        uint64_t listView = 0;
+        if (!FacetRCMsg(remote, rootFolder, "iconListViewAtIndex:", index, 0,
+                        0, 0, &listView, error) || !listView)
+            continue;
+        BOOL applied = FacetRCCallDoubleSetter(remote, listView,
+            "setIconContentScale:", scale, error);
+        uint64_t layoutSel = FacetRCSel(remote, "layoutIconsNow");
+        if (layoutSel)
+            (void)FacetRCMsg(remote, listView,
+                             "performSelectorOnMainThread:withObject:waitUntilDone:",
+                             layoutSel, 0, 1, 0, NULL, error);
+        any = applied || any;
+    }
+    uint64_t dock = 0;
+    if (FacetRCMsg(remote, manager, "dockListView", 0, 0, 0, 0, &dock,
+                   error) && dock) {
+        BOOL applied = FacetRCCallDoubleSetter(remote, dock,
+            "setIconContentScale:", scale, error);
+        uint64_t layoutSel = FacetRCSel(remote, "layoutIconsNow");
+        if (layoutSel)
+            (void)FacetRCMsg(remote, dock,
+                             "performSelectorOnMainThread:withObject:waitUntilDone:",
+                             layoutSel, 0, 1, 0, NULL, error);
+        any = applied || any;
+    }
+    if (!any) {
+        if (error && !*error) *error = FacetRCActionError(
+            @"no SBIconListView accepted the icon scale");
+        return NO;
+    }
+    return YES;
+}
+
+BOOL FacetRCActionIconScale(RCDuoRemoteContext *remote, double scale,
+                            NSError **error) {
+    scale = FacetRCClampIconScale(scale);
+    uint64_t cls = FacetRCClass(remote, "SBIconController");
+    uint64_t controller = 0;
+    if (!cls || !FacetRCMsg(remote, cls, "sharedInstance", 0, 0, 0, 0,
+                            &controller, error) || !controller)
+        return NO;
+    uint64_t manager = 0;
+    if (!FacetRCMsg(remote, controller, "iconManager", 0, 0, 0, 0, &manager,
+                    error) || !manager)
+        return NO;
+
+    uint64_t rootFolder = 0;
+    uint64_t probe = 0;
+    if (FacetRCMsg(remote, manager, "rootFolderController", 0, 0, 0, 0,
+                   &rootFolder, error) && rootFolder &&
+        FacetRCMsg(remote, rootFolder, "iconListViewCount", 0, 0, 0, 0,
+                   &probe, error) && probe) {
+        uint64_t firstView = 0;
+        if (FacetRCMsg(remote, rootFolder, "iconListViewAtIndex:", 0, 0, 0,
+                       0, &firstView, error) && firstView) {
+            uint64_t responds = 0;
+            uint64_t sel = FacetRCSel(remote, "setIconContentScale:");
+            if (sel &&
+                FacetRCMsg(remote, firstView, "respondsToSelector:", sel,
+                           0, 0, 0, &responds, error) && responds) {
+                (void)FacetRCForceIconScaling27(remote);
+                return FacetRCApplyIconScale27(remote, manager, scale, error);
+            }
+        }
+    }
+
+    // Pre-iOS 27 fallback: scale the icon size in the shared layout
+    // configuration (SBIconImageInfo). Running the scale through the same
+    // NSInvocation path keeps the struct argument off the integer ABI.
+    uint64_t provider = 0;
+    if (!FacetRCMsg(remote, manager, "listLayoutProvider", 0, 0, 0, 0,
+                    &provider, error) || !provider) {
+        if (error && !*error) *error = FacetRCActionError(
+            @"SpringBoard listLayoutProvider was unavailable");
+        return NO;
+    }
+    uint64_t rootLocation = RCDuoRemoteCreateString(remote,
+        "SBIconLocationRoot", error);
+    uint64_t layout = 0;
+    if (!rootLocation ||
+        !FacetRCMsg(remote, provider, "layoutForIconLocation:", rootLocation,
+                    0, 0, 0, &layout, error) || !layout) {
+        if (error && !*error) *error = FacetRCActionError(
+            @"SpringBoard Home Screen layout was unavailable");
+        return NO;
+    }
+    uint64_t cfg = 0;
+    if (!FacetRCMsg(remote, layout, "layoutConfiguration", 0, 0, 0, 0, &cfg,
+                    error) || !cfg) {
+        if (error && !*error) *error = FacetRCActionError(
+            @"SpringBoard layout configuration was unavailable");
+        return NO;
+    }
+    // Read the stock icon geometry (SBIconImageInfo: width, height, scale,
+    // cornerRadius) and scale width, height and corner radius.
+    double info[4] = {0, 0, 0, 0};
+    uint64_t nsInvocation = FacetRCClass(remote, "NSInvocation");
+    uint64_t infoSel = FacetRCSel(remote, "iconImageInfo");
+    if (!nsInvocation || !infoSel) {
+        if (error && !*error) *error = FacetRCActionError(
+            @"SpringBoard iconImageInfo was unavailable");
+        return NO;
+    }
+    uint64_t sig = 0;
+    if (!FacetRCMsg(remote, cfg, "methodSignatureForSelector:", infoSel, 0,
+                    0, 0, &sig, error) || !sig) {
+        if (error && !*error) *error = FacetRCActionError(
+            @"SBIconImageInfo method signature was unavailable");
+        return NO;
+    }
+    // Scaling the struct needs the current values; the setter is invoked
+    // with an NSInvocation whose argument buffer holds the scaled struct.
+    // The read path is the same as lara's, which reads the struct straight
+    // into a stack buffer; here the struct is read through an invocation too,
+    // so no double return register is used.
+    uint64_t inv = 0;
+    if (!FacetRCMsg(remote, nsInvocation, "invocationWithMethodSignature:",
+                    sig, 0, 0, 0, &inv, error) || !inv) {
+        if (error && !*error) *error = FacetRCActionError(
+            @"could not build the iconImageInfo invocation");
+        return NO;
+    }
+    (void)FacetRCMsg(remote, inv, "setTarget:", cfg, 0, 0, 0, NULL, NULL);
+    (void)FacetRCMsg(remote, inv, "setSelector:", infoSel, 0, 0, 0,
+                     NULL, NULL);
+    uint64_t invoke = FacetRCSel(remote, "invoke");
+    if (!invoke ||
+        !FacetRCMsg(remote, inv,
+                    "performSelectorOnMainThread:withObject:waitUntilDone:",
+                    invoke, 0, 1, 0, NULL, error)) {
+        if (error && !*error) *error = FacetRCActionError(
+            @"could not read SBIconImageInfo");
+        return NO;
+    }
+    uint64_t retBuf = 0;
+    uint64_t callocArgs[2] = {1, sizeof(info)};
+    if (!FacetRCCall(remote, "calloc", callocArgs, 2, &retBuf, error) ||
+        !retBuf ||
+        !FacetRCMsg(remote, inv, "getReturnValue:", retBuf, 0, 0, 0, NULL,
+                    error) ||
+        krw_kreadbuf(retBuf, info, sizeof(info)) != KRWStatusOK) {
+        if (error && !*error) *error = FacetRCActionError(
+            @"could not read the current SBIconImageInfo");
+        return NO;
+    }
+    uint64_t freeArgs[1] = {retBuf};
+    (void)FacetRCCall(remote, "free", freeArgs, 1, NULL, NULL);
+    if (info[0] <= 0.0 || info[1] <= 0.0) {
+        if (error && !*error) *error = FacetRCActionError(
+            @"the current icon size was not plausible");
+        return NO;
+    }
+    double scaled[4] = {info[0] * scale, info[1] * scale, info[2],
+                        info[3] * scale};
+    uint64_t setSel = FacetRCSel(remote, "setIconImageInfo:");
+    uint64_t setSig = 0;
+    if (!setSel ||
+        !FacetRCMsg(remote, cfg, "methodSignatureForSelector:", setSel, 0,
+                    0, 0, &setSig, error) || !setSig) {
+        if (error && !*error) *error = FacetRCActionError(
+            @"setIconImageInfo: was unavailable");
+        return NO;
+    }
+    uint64_t setInv = 0;
+    if (!FacetRCMsg(remote, nsInvocation, "invocationWithMethodSignature:",
+                    setSig, 0, 0, 0, &setInv, error) || !setInv) {
+        if (error && !*error) *error = FacetRCActionError(
+            @"could not build the setIconImageInfo: invocation");
+        return NO;
+    }
+    (void)FacetRCMsg(remote, setInv, "setTarget:", cfg, 0, 0, 0, NULL, NULL);
+    (void)FacetRCMsg(remote, setInv, "setSelector:", setSel, 0, 0, 0, NULL,
+                     NULL);
+    uint64_t argBuf = 0;
+    uint64_t allocArgs[1] = {sizeof(scaled)};
+    if (!FacetRCCall(remote, "malloc", allocArgs, 1, &argBuf, error) ||
+        !argBuf ||
+        krw_kwritebuf(argBuf, scaled, sizeof(scaled)) != KRWStatusOK) {
+        if (error && !*error) *error = FacetRCActionError(
+            @"could not prepare the scaled SBIconImageInfo");
+        return NO;
+    }
+    (void)FacetRCMsg(remote, setInv, "setArgument:atIndex:", argBuf, 2, 0, 0,
+                     NULL, error);
+    uint64_t freeArg[1] = {argBuf};
+    (void)FacetRCCall(remote, "free", freeArg, 1, NULL, NULL);
+    return FacetRCMsg(remote, setInv,
+                      "performSelectorOnMainThread:withObject:waitUntilDone:",
+                      invoke, 0, 1, 0, NULL, error);
 }

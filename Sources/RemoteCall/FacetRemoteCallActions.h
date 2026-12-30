@@ -20,6 +20,8 @@ BOOL FacetRCActionPerformanceHUD(RCDuoRemoteContext *remote, int mode,
                                  NSError **error);
 BOOL FacetRCActionHomeScreenGrid(RCDuoRemoteContext *remote, int columns,
                                  int rows, NSError **error);
+BOOL FacetRCActionIconScale(RCDuoRemoteContext *remote, double scale,
+                            NSError **error);
 BOOL FacetRCActionPageFlip(RCDuoRemoteContext *remote, NSError **error);
 BOOL FacetRCActionPageFlipReset(RCDuoRemoteContext *remote, NSError **error);
 

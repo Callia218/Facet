@@ -1283,6 +1283,10 @@
 "Home columns" = "主屏列数";
 "Apply Home Screen Grid" = "应用主屏网格";
 "Home Screen & Dock" = "主屏与程序坞";
+"Icon scale" = "图标缩放";
+"Apply Icon Scale" = "应用图标缩放";
+"Reset Icon Scale" = "重置图标缩放";
+"Icon scale resizes the Home Screen and Dock icons. It works on iOS 27 and later; the change is kept in SpringBoard memory and reverts after a respring." = "图标缩放会整体放大或缩小主屏与程序坞的图标，适用于 iOS 27 及以上；缩放只写入 SpringBoard 内存，respring 后恢复。";
 "Enable Upside Down" = "启用倒置显示";
 "Enable Grid App Switcher" = "启用网格多任务切换";
 "Enable Floating Dock" = "启用浮动程序坞";

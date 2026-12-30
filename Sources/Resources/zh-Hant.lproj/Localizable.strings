@@ -1283,6 +1283,10 @@
 "Home columns" = "主畫面欄數";
 "Apply Home Screen Grid" = "套用主畫面格線";
 "Home Screen & Dock" = "主畫面與 Dock";
+"Icon scale" = "圖示縮放";
+"Apply Icon Scale" = "套用圖示縮放";
+"Reset Icon Scale" = "重設圖示縮放";
+"Icon scale resizes the Home Screen and Dock icons. It works on iOS 27 and later; the change is kept in SpringBoard memory and reverts after a respring." = "圖示縮放會整體放大或縮小主畫面與 Dock 的圖示，適用於 iOS 27 及以上；縮放只寫入 SpringBoard 記憶體，respring 後恢復。";
 "Enable Upside Down" = "啟用倒置顯示";
 "Enable Grid App Switcher" = "啟用格狀多工切換";
 "Enable Floating Dock" = "啟用浮動 Dock";

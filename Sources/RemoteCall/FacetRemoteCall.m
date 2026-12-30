@@ -132,6 +132,13 @@ FOUNDATION_EXPORT BOOL FacetRemoteCallExecute(NSString *action,
                         remote, [params[@"columns"] intValue],
                         [params[@"rows"] intValue], operationError);
                 }
+                if ([action isEqualToString:@"iconScale"]) {
+                    id scale = params[@"scale"];
+                    double value = [scale isKindOfClass:NSNumber.class]
+                        ? [scale doubleValue] : 1.0;
+                    return FacetRCActionIconScale(remote, value,
+                                                  operationError);
+                }
                 if ([action isEqualToString:@"pageFlip"]) {
                     return FacetRCActionPageFlip(remote, operationError);
                 }
